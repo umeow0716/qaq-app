@@ -420,4 +420,109 @@ void main() {
     await subscription.cancel();
     await transport.close();
   });
+
+  group('loss recovery', () {
+    const sequence = 1000;
+
+    void reply(
+      _FakeTransport transport,
+      Ipv4TcpPacket sent,
+      int seq,
+      int ack,
+      int flags, [
+      List<int> payload = const [],
+    ]) {
+      transport.controller.add(
+        Ipv4TcpCodec.encode(
+          sourceAddress: InternetAddressValue.parseIpv4('10.0.0.10'),
+          destinationAddress: InternetAddressValue.parseIpv4('10.0.0.2'),
+          sourcePort: 443,
+          destinationPort: sent.sourcePort,
+          sequenceNumber: seq,
+          acknowledgementNumber: ack,
+          flags: flags,
+          payload: Uint8List.fromList(payload),
+        ),
+      );
+    }
+
+    Future<VirtualTcpSocket> start(_FakeTransport transport) => VirtualTcpSocket.connectIp(
+      transport: transport,
+      localAddress: '10.0.0.2',
+      remoteAddress: '10.0.0.10',
+      remotePort: 443,
+      random: Random(7),
+      maxSegmentPayload: 4,
+    );
+
+    Future<(VirtualTcpSocket, Ipv4TcpPacket)> open(_FakeTransport transport) async {
+      final connecting = start(transport);
+      await Future<void>.delayed(Duration.zero);
+      final syn = Ipv4TcpCodec.decode(transport.sentIpv4.single)!;
+      reply(transport, syn, sequence, syn.sequenceNumber + 1, TcpFlags.syn | TcpFlags.ack);
+      final socket = await connecting;
+      await Future<void>.delayed(Duration.zero);
+      transport.sentIpv4.clear();
+      return (socket, syn);
+    }
+
+    List<Ipv4TcpPacket> sent(_FakeTransport transport) =>
+        transport.sentIpv4.map(Ipv4TcpCodec.decode).whereType<Ipv4TcpPacket>().toList();
+
+    test('retransmits a lost SYN', () async {
+      final transport = _FakeTransport();
+      final connecting = start(transport);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final syns = sent(transport);
+      expect(syns, hasLength(2));
+      expect(syns.every((packet) => packet.syn && !packet.ack), isTrue);
+      expect(syns[1].sequenceNumber, syns[0].sequenceNumber);
+      reply(transport, syns[0], sequence, syns[0].sequenceNumber + 1, TcpFlags.syn | TcpFlags.ack);
+      final socket = await connecting;
+      await socket.close(sendFin: false);
+      await transport.close();
+    });
+
+    test('retransmits only unacknowledged data and stops once acknowledged', () async {
+      final transport = _FakeTransport();
+      final (socket, syn) = await open(transport);
+      final base = syn.sequenceNumber + 1;
+      await socket.write(Uint8List.fromList([1, 2, 3, 4, 5, 6]));
+      reply(transport, syn, sequence + 1, base + 4, TcpFlags.ack);
+      await Future<void>.delayed(Duration.zero);
+      transport.sentIpv4.clear();
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final again = sent(transport);
+      expect(again, hasLength(1));
+      expect(again.single.sequenceNumber, base + 4);
+      expect(again.single.payload, [5, 6]);
+
+      reply(transport, syn, sequence + 1, base + 6, TcpFlags.ack);
+      await Future<void>.delayed(Duration.zero);
+      transport.sentIpv4.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(transport.sentIpv4, isEmpty);
+      await socket.close(sendFin: false);
+      await transport.close();
+    });
+
+    test('delivers the new tail of re-segmented retransmissions', () async {
+      final transport = _FakeTransport();
+      final (socket, syn) = await open(transport);
+      final ack = syn.sequenceNumber + 1;
+      final received = <int>[];
+      final subscription = socket.stream.listen(received.addAll);
+
+      reply(transport, syn, sequence + 1, ack, TcpFlags.ack, [1, 2]);
+      reply(transport, syn, sequence + 5, ack, TcpFlags.ack, [5, 6, 7]);
+      reply(transport, syn, sequence + 1, ack, TcpFlags.ack, [1, 2, 3, 4, 5]);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(received, [1, 2, 3, 4, 5, 6, 7]);
+
+      await subscription.cancel();
+      await socket.close(sendFin: false);
+      await transport.close();
+    });
+  });
 }

@@ -16,13 +16,14 @@ class IPlusCourseAnnouncementTask extends IPlusSystemTask<List<ISchoolPlusAnnoun
     final status = await super.execute();
     if (status == TaskStatus.success) {
       super.onStart(R.current.getISchoolPlusCourseAnnouncement);
-      final value = await ISchoolPlusConnector.getCourseAnnouncement(id);
+      final value = await fetchWithSession(() => ISchoolPlusConnector.getCourseAnnouncement(id));
       super.onEnd();
       switch (value.status) {
         case IPlusReturnStatus.success:
           result = value.result;
           return TaskStatus.success;
         case IPlusReturnStatus.fail:
+        case IPlusReturnStatus.sessionExpired:
           return super.onError(R.current.getISchoolPlusCourseAnnouncementError);
         case IPlusReturnStatus.noPermission:
           final parameter = MsgDialogParameter(

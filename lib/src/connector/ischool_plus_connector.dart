@@ -17,7 +17,14 @@ import 'ntut_connector.dart';
 
 enum ISchoolPlusConnectorStatus { loginSuccess, loginGetSSOIndexError, loginRedirectionError }
 
-enum IPlusReturnStatus { success, fail, noPermission }
+enum IPlusReturnStatus { success, fail, noPermission, sessionExpired }
+
+class _SessionExpiredException implements Exception {
+  const _SessionExpiredException();
+
+  @override
+  String toString() => 'iStudy session is missing or expired.';
+}
 
 class ReturnWithStatus<T> {
   IPlusReturnStatus status = IPlusReturnStatus.fail;
@@ -33,7 +40,9 @@ class ISchoolPlusConnector {
 
   /// Parse the portal SSO form, then let Dio follow the OAuth redirects through
   /// the GP routing adapter. Only application-level "connection lost" is retried.
-  static Future<ISchoolPlusConnectorStatus> login(String account) async {
+  ///
+  /// Queued with course reads, so a new session never replaces the one in use.
+  static Future<ISchoolPlusConnectorStatus> login(String account) => _withCourse(() async {
     try {
       final ssoIndexResponse = await getSSOIndexResponse();
       if (ssoIndexResponse.isEmpty) return ISchoolPlusConnectorStatus.loginGetSSOIndexError;
@@ -77,7 +86,7 @@ class ISchoolPlusConnector {
       Log.eWithStack(e.toString(), stack);
       rethrow;
     }
-  }
+  });
 
   static Future<String> getSSOIndexResponse() async {
     final data = {"apOu": "ischool_plus_oauth", "datetime1": DateTime.now().millisecondsSinceEpoch.toString()};
@@ -134,7 +143,7 @@ class ISchoolPlusConnector {
     } catch (e, stack) {
       Log.eWithStack(e, stack);
       final returnResult = ReturnWithStatus<List<CourseStudent>>();
-      returnResult.status = IPlusReturnStatus.fail;
+      returnResult.status = _statusOf(e);
       return returnResult;
     }
   });
@@ -226,7 +235,7 @@ class ISchoolPlusConnector {
       return value;
     } catch (e, stack) {
       Log.eWithStack(e.toString(), stack);
-      value.status = IPlusReturnStatus.fail;
+      value.status = _statusOf(e);
       return value;
     }
   });
@@ -375,7 +384,7 @@ class ISchoolPlusConnector {
           return value;
         } catch (e, stack) {
           Log.eWithStack(e.toString(), stack);
-          value.status = IPlusReturnStatus.fail;
+          value.status = _statusOf(e);
           return value;
         }
       });
@@ -499,37 +508,29 @@ class ISchoolPlusConnector {
     return result;
   }
 
-  static Future<bool> _selectCourse(String courseId) async {
-    html.Document tagNode;
-    html.Element node;
-    List<html.Element> nodes;
-    String result;
-    try {
-      result = (await dio.get<String>(_getCourseName)).data!.trim();
-      tagNode = html.parse(result);
-      final courseSelect = tagNode.getElementById("selcourse");
-      if (courseSelect == null) return false;
-      node = courseSelect;
-      nodes = node.getElementsByTagName("option");
-      String? courseValue;
-      for (int i = 1; i < nodes.length; i++) {
-        node = nodes[i];
-        String name = node.text.trim().split("_").last;
-        if (name == courseId) {
-          courseValue = node.attributes["value"];
-          break;
-        }
-      }
-      if (courseValue == null) {
-        return false;
-      }
-      String xml = "<manifest><ticket/><course_id>$courseValue</course_id><env/></manifest>";
+  static IPlusReturnStatus _statusOf(Object error) =>
+      error is _SessionExpiredException ? IPlusReturnStatus.sessionExpired : IPlusReturnStatus.fail;
 
-      await dio.post<String>("${_iSchoolPlusUrl}learn/goto_course.php", data: xml);
-      return true;
-    } catch (e, stack) {
-      Log.eWithStack(e, stack);
-      return false;
+  /// Returns false only when the account is not enrolled in [courseId].
+  /// Network failures propagate instead of looking like a missing course.
+  static Future<bool> _selectCourse(String courseId) async {
+    final page = (await dio.get<String>(_getCourseName)).data!;
+    final options = html.parse(page).getElementById("selcourse")?.getElementsByTagName("option") ?? const [];
+    // Logged-in pages always list at least a placeholder. Anonymous visitors
+    // get the same page with HTTP 200, but with an empty selector.
+    if (options.isEmpty) throw const _SessionExpiredException();
+
+    String? courseValue;
+    for (final option in options.skip(1)) {
+      if (option.text.trim().split("_").last == courseId) {
+        courseValue = option.attributes["value"];
+        break;
+      }
     }
+    if (courseValue == null) return false;
+
+    final xml = "<manifest><ticket/><course_id>$courseValue</course_id><env/></manifest>";
+    await dio.post<String>("${_iSchoolPlusUrl}learn/goto_course.php", data: xml);
+    return true;
   }
 }

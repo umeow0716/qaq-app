@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -39,6 +40,16 @@ class VirtualTcpSocket implements VirtualByteSocket {
   bool _connected = false;
   bool _closed = false;
   Future<void> _writeTail = Future<void>.value();
+
+  // ESP runs over UDP, so any segment can be lost. Everything that consumes
+  // sequence space stays here until the peer acknowledges it.
+  static const Duration _initialRetransmitTimeout = Duration(milliseconds: 500);
+  static const Duration _maxRetransmitTimeout = Duration(seconds: 4);
+  static const int _maxRetransmits = 8;
+  final Queue<_UnackedSegment> _unacked = Queue<_UnackedSegment>();
+  Timer? _retransmitTimer;
+  Duration _retransmitTimeout = _initialRetransmitTimeout;
+  int _retransmits = 0;
   Completer<void>? _connectCompleter;
 
   @override
@@ -94,9 +105,8 @@ class VirtualTcpSocket implements VirtualByteSocket {
     );
 
     final synSequence = _sendSequence;
-    await _send(flags: TcpFlags.syn, sequence: synSequence);
-
     try {
+      await _sendReliably(flags: TcpFlags.syn, sequence: synSequence, length: 1);
       await _connectCompleter!.future.timeout(timeout);
     } on Object {
       await close(sendFin: false);
@@ -129,10 +139,10 @@ class VirtualTcpSocket implements VirtualByteSocket {
       final isLast = offset + chunkLength == data.length;
       final chunk = Uint8List.sublistView(data, offset, offset + chunkLength);
       final sequence = _sendSequence;
-      await _send(
+      await _sendReliably(
         flags: TcpFlags.ack | (isLast ? TcpFlags.psh : 0),
         sequence: sequence,
-        acknowledgement: _receiveSequence,
+        length: chunkLength,
         payload: chunk,
       );
       _sendSequence = _add32(sequence, chunkLength);
@@ -166,8 +176,16 @@ class VirtualTcpSocket implements VirtualByteSocket {
       _sendSequence = _add32(_sendSequence, 1);
       _receiveSequence = _add32(packet.sequenceNumber, 1);
       _connected = true;
+      _handleAcknowledgement(packet.acknowledgementNumber);
       unawaited(_send(flags: TcpFlags.ack, sequence: _sendSequence, acknowledgement: _receiveSequence));
       _connectCompleter?.complete();
+      return;
+    }
+
+    if (packet.ack) _handleAcknowledgement(packet.acknowledgementNumber);
+    if (packet.syn) {
+      // The peer retransmitted SYN-ACK because our handshake ACK was lost.
+      unawaited(_send(flags: TcpFlags.ack, sequence: _sendSequence, acknowledgement: _receiveSequence));
       return;
     }
 
@@ -197,8 +215,13 @@ class VirtualTcpSocket implements VirtualByteSocket {
       return;
     }
 
-    // Duplicate/retransmitted data that is already fully acknowledged.
     if (_sequenceBefore(sequence, _receiveSequence)) {
+      // A retransmission may be re-segmented, so its tail can still be new.
+      final overlap = (_receiveSequence - sequence) & 0xffffffff;
+      if (overlap < payload.length) {
+        _handlePayload(_receiveSequence, Uint8List.sublistView(payload, overlap));
+        return;
+      }
       _trace?.call('RX duplicate/overlap seq=$sequence expected=$_receiveSequence len=${payload.length}');
       unawaited(_send(flags: TcpFlags.ack, sequence: _sendSequence, acknowledgement: _receiveSequence));
       return;
@@ -209,7 +232,9 @@ class VirtualTcpSocket implements VirtualByteSocket {
     // enough for TLS handshakes where certificate data is commonly split over
     // several TCP segments.
     _trace?.call('RX out-of-order seq=$sequence expected=$_receiveSequence len=${payload.length}');
-    _outOfOrder.putIfAbsent(sequence, () => Uint8List.fromList(payload));
+    if (payload.length > (_outOfOrder[sequence]?.length ?? 0)) {
+      _outOfOrder[sequence] = Uint8List.fromList(payload);
+    }
     unawaited(_send(flags: TcpFlags.ack, sequence: _sendSequence, acknowledgement: _receiveSequence));
   }
 
@@ -221,11 +246,19 @@ class VirtualTcpSocket implements VirtualByteSocket {
 
   void _drainOutOfOrder() {
     while (true) {
-      final sequence = _receiveSequence;
-      final next = _outOfOrder.remove(sequence);
-      if (next == null) return;
-      _trace?.call('RX drain out-of-order seq=$sequence len=${next.length}');
-      _deliverPayload(next);
+      int? start;
+      for (final sequence in _outOfOrder.keys) {
+        if (sequence == _receiveSequence || _sequenceBefore(sequence, _receiveSequence)) {
+          start = sequence;
+          break;
+        }
+      }
+      if (start == null) return;
+      final payload = _outOfOrder.remove(start)!;
+      final overlap = (_receiveSequence - start) & 0xffffffff;
+      if (overlap >= payload.length) continue;
+      _trace?.call('RX drain out-of-order seq=$start len=${payload.length}');
+      _deliverPayload(Uint8List.sublistView(payload, overlap));
     }
   }
 
@@ -247,6 +280,79 @@ class VirtualTcpSocket implements VirtualByteSocket {
     } finally {
       await close(sendFin: false);
     }
+  }
+
+  Future<void> _sendReliably({required int flags, required int sequence, required int length, Uint8List? payload}) {
+    // Registered before sending: the ACK may arrive before the send completes.
+    _unacked.add(_UnackedSegment(flags: flags, sequence: sequence, end: _add32(sequence, length), payload: payload));
+    if (_retransmitTimer == null) _armRetransmitTimer();
+    return _send(
+      flags: flags,
+      sequence: sequence,
+      acknowledgement: flags & TcpFlags.ack != 0 ? _receiveSequence : 0,
+      payload: payload,
+    );
+  }
+
+  void _handleAcknowledgement(int acknowledgement) {
+    var advanced = false;
+    while (_unacked.isNotEmpty && !_sequenceBefore(acknowledgement, _unacked.first.end)) {
+      _unacked.removeFirst();
+      advanced = true;
+    }
+    if (!advanced) return;
+
+    final recovering = _retransmits > 0;
+    _retransmits = 0;
+    _retransmitTimeout = _initialRetransmitTimeout;
+    _retransmitTimer?.cancel();
+    _retransmitTimer = null;
+    if (_unacked.isEmpty) return;
+    // A partial ACK after a retransmission means the next segment was lost too.
+    if (recovering) _retransmitFirst();
+    _armRetransmitTimer();
+  }
+
+  void _armRetransmitTimer() {
+    _retransmitTimer = Timer(_retransmitTimeout, () {
+      _retransmitTimer = null;
+      if (_closed || _unacked.isEmpty) return;
+      if (_retransmits >= _maxRetransmits) {
+        _failUnacknowledged();
+        return;
+      }
+      _retransmits++;
+      _retransmitFirst();
+      final doubled = _retransmitTimeout * 2;
+      _retransmitTimeout = doubled > _maxRetransmitTimeout ? _maxRetransmitTimeout : doubled;
+      _armRetransmitTimer();
+    });
+  }
+
+  void _retransmitFirst() {
+    final segment = _unacked.first;
+    _trace?.call('TX retransmit seq=${segment.sequence} attempt=$_retransmits');
+    unawaited(
+      _send(
+        flags: segment.flags,
+        sequence: segment.sequence,
+        acknowledgement: segment.flags & TcpFlags.ack != 0 ? _receiveSequence : 0,
+        payload: segment.payload,
+      ).catchError((Object _) {
+        // A dead transport reports itself through the packet stream; a
+        // transient send failure is retried by the next timeout.
+      }),
+    );
+  }
+
+  void _failUnacknowledged() {
+    const error = SocketException('Remote host stopped acknowledging the virtual TCP connection.');
+    if (!(_connectCompleter?.isCompleted ?? true)) {
+      _connectCompleter!.completeError(error);
+    } else {
+      _incoming.addError(error);
+    }
+    unawaited(close(sendFin: false));
   }
 
   static bool _sequenceBefore(int a, int b) => ((a - b) & 0xffffffff) > 0x7fffffff;
@@ -302,6 +408,9 @@ class VirtualTcpSocket implements VirtualByteSocket {
   Future<void> close({bool sendFin = true}) async {
     if (_closed) return;
     _closed = true;
+    _retransmitTimer?.cancel();
+    _retransmitTimer = null;
+    _unacked.clear();
 
     Object? closeError;
     StackTrace? closeStackTrace;
@@ -335,4 +444,13 @@ class VirtualTcpSocket implements VirtualByteSocket {
   }
 
   static int _add32(int value, int increment) => (value + increment) & 0xffffffff;
+}
+
+class _UnackedSegment {
+  const _UnackedSegment({required this.flags, required this.sequence, required this.end, this.payload});
+
+  final int flags;
+  final int sequence;
+  final int end;
+  final Uint8List? payload;
 }

@@ -65,7 +65,8 @@ class NTUTConnector {
   static Future<void> clearSession() => cookieJar.delete(Uri.parse(host), true);
 
   /// Returns true only when the existing cookie-backed session still reaches
-  /// the JSON portal API. A logged-out request returns the HTML login flow.
+  /// the JSON portal API. A logged-out request returns either the HTML login
+  /// flow or a JSON `{"success": false, "returnMsg": "SESSION_TIMEOUT"}`.
   static Future<bool> checkSession() async {
     try {
       final response = await dio.get<String>(
@@ -77,7 +78,7 @@ class NTUTConnector {
         return false;
       }
 
-      return _isJsonPayload(response.data);
+      return _isAliveSessionPayload(response.data);
     } catch (e, stack) {
       Log.eWithStack(e.toString(), stack);
       return false;
@@ -114,13 +115,14 @@ class NTUTConnector {
     return null;
   }
 
-  static bool _isJsonPayload(dynamic data) {
+  static bool _isAliveSessionPayload(dynamic data) {
     try {
       dynamic decoded = data;
       if (decoded is String) {
         decoded = json.decode(decoded);
       }
-      return decoded is Map || decoded is List;
+      if (decoded is Map) return decoded['success'] != false;
+      return decoded is List;
     } catch (_) {
       return false;
     }

@@ -14,6 +14,26 @@ import '../dialog_task.dart';
 class NTUTTask<T> extends DialogTask<T> {
   static bool _isLogin = false;
 
+  // Tasks may overlap, e.g. when switching tabs while a list is still loading.
+  // They share one check/login so that none clears cookies another is using.
+  static Future<AccountStatus>? _sessionInFlight;
+
+  static Future<AccountStatus> _ensureSession(String account, String password) =>
+      _sessionInFlight ??= _establishSession(account, password).whenComplete(() => _sessionInFlight = null);
+
+  static Future<AccountStatus> _establishSession(String account, String password) async {
+    // Strictly check if the current session is still alive.
+    // This is because the school's backend only allow one session at the same time.
+    // So if current session was expired or hijacked by other client, we should try to login again.
+    if (_isLogin && await NTUTConnector.checkSession()) return AccountStatus.normal;
+
+    _isLogin = false;
+    await NTUTConnector.clearSession();
+    final loginResult = await NTUTConnector.login(account, password);
+    _isLogin = loginResult.isSuccess;
+    return loginResult.accountStatus;
+  }
+
   NTUTTask(String name) : super("NTUTTask $name");
 
   static set isLogin(bool value) {
@@ -32,31 +52,16 @@ class NTUTTask<T> extends DialogTask<T> {
       return TaskStatus.shouldGiveUp;
     }
 
-    if (_isLogin) {
-      // Strictly check if the current session is still alive.
-      // This is because the school's backend only allow one session at the same time.
-      // So if current session was expired or hijacked by other client, we should try to login again.
-
-      super.onStart(R.current.loading);
-      final isCurrentSessionAlive = await NTUTConnector.checkSession();
-      super.onEnd();
-
-      if (isCurrentSessionAlive) {
-        return TaskStatus.success;
+    try {
+      super.onStart(_isLogin ? R.current.loading : R.current.loginNTUT);
+      final AccountStatus accountStatus;
+      try {
+        accountStatus = await _ensureSession(account, password);
+      } finally {
+        super.onEnd();
       }
 
-      _isLogin = false;
-    }
-
-    try {
-      await NTUTConnector.clearSession();
-      super.onStart(R.current.loginNTUT);
-      final loginResult = await NTUTConnector.login(account, password);
-      super.onEnd();
-
-      _isLogin = loginResult.isSuccess;
-
-      return await _handleConnectorStatus(loginResult.accountStatus);
+      return await _handleConnectorStatus(accountStatus);
     } catch (e, stackTrace) {
       // When some errors happened, such as server timeout, we directly return
       // an unknown type status to the error handle function.

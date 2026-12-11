@@ -154,6 +154,10 @@ void main() {
       expect(await NTUTConnector.checkSession(), isFalse);
       expect(adapter.requests.last.method, 'GET');
     });
+    test('checkSession rejects the JSON session timeout response', () async {
+      body('{"success":false,"returnMsg":"SESSION_TIMEOUT","extraInfo":null}');
+      expect(await NTUTConnector.checkSession(), isFalse);
+    });
     test('clearSession deletes portal cookies', () async {
       final uri = Uri.parse(NTUTConnector.host);
       await cookieJar.saveFromResponse(uri, [Cookie('session', 'test')]);
@@ -889,6 +893,17 @@ void main() {
       body(_selection);
       expect((await ISchoolPlusConnector.getCourseStudent('missing')).status, IPlusReturnStatus.noPermission);
       expect(adapter.requests, hasLength(1));
+    });
+    test('an anonymous page reports an expired session instead of a missing course', () async {
+      body('<select id="selcourse"></select>');
+      expect((await ISchoolPlusConnector.getCourseStudent('371933')).status, IPlusReturnStatus.sessionExpired);
+      expect((await ISchoolPlusConnector.getCourseFile('371933')).status, IPlusReturnStatus.sessionExpired);
+      expect((await ISchoolPlusConnector.getCourseAnnouncement('371933')).status, IPlusReturnStatus.sessionExpired);
+    });
+    test('a network failure while selecting a course is not reported as a missing course', () async {
+      respond((_) => throw const FormatException('connection reset'));
+      expect((await ISchoolPlusConnector.getCourseStudent('371933')).status, IPlusReturnStatus.fail);
+      expect((await ISchoolPlusConnector.getCourseFile('371933')).status, IPlusReturnStatus.fail);
     });
     test('getCourseFile associates SCORM items with independent form parameters', () async {
       respond(

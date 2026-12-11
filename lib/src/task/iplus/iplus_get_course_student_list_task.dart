@@ -16,13 +16,14 @@ class IPlusGetStudentListTask extends IPlusSystemTask<List<CourseStudent>> {
     final status = await super.execute();
     if (status == TaskStatus.success) {
       super.onStart(R.current.getStudentList);
-      final value = await ISchoolPlusConnector.getCourseStudent(courseId);
+      final value = await fetchWithSession(() => ISchoolPlusConnector.getCourseStudent(courseId));
       super.onEnd();
       switch (value.status) {
         case IPlusReturnStatus.success:
           result = value.result;
           return TaskStatus.success;
         case IPlusReturnStatus.fail:
+        case IPlusReturnStatus.sessionExpired:
           return super.onError(R.current.getStudentListError);
         case IPlusReturnStatus.noPermission:
           final parameter = MsgDialogParameter(

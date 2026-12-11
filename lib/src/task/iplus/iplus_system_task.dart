@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:qaq_app/src/connector/ischool_plus_connector.dart';
 import 'package:qaq_app/src/connector/ischool_plus_access_guard.dart';
 import 'package:qaq_app/src/r.dart';
@@ -35,27 +36,66 @@ class IPlusSystemTask<T> extends NTUTTask<T> {
       return TaskStatus.shouldGiveUp;
     }
 
+    return _ensureIStudyLogin();
+  }
+
+  Future<TaskStatus> _ensureIStudyLogin() async {
     if (isLogin) return TaskStatus.success;
 
-    if (status == TaskStatus.success) {
-      isLogin = true;
-
-      super.onStart(R.current.loginISchoolPlus);
-      final studentId = LocalStorage.instance.getAccount();
-      final value = await ISchoolPlusConnector.login(studentId);
+    super.onStart(R.current.loginISchoolPlus);
+    final ISchoolPlusConnectorStatus value;
+    try {
+      value = await _login();
+    } catch (_) {
+      return onError("ischool login error");
+    } finally {
       super.onEnd();
+    }
 
-      //TODO: generate string for this
-      switch (value) {
-        case ISchoolPlusConnectorStatus.loginGetSSOIndexError:
-          return onError("ischool login get SSO index error");
-        case ISchoolPlusConnectorStatus.loginRedirectionError:
-          return onError("ischool login redirection error");
-        default:
-          break;
+    //TODO: generate string for this
+    switch (value) {
+      case ISchoolPlusConnectorStatus.loginGetSSOIndexError:
+        return onError("ischool login get SSO index error");
+      case ISchoolPlusConnectorStatus.loginRedirectionError:
+        return onError("ischool login redirection error");
+      case ISchoolPlusConnectorStatus.loginSuccess:
+        return TaskStatus.success;
+    }
+  }
+
+  // Overlapping tasks wait for the same login. [isLogin] must only become true
+  // once it has succeeded; otherwise the other task reads iStudy anonymously.
+  static Future<ISchoolPlusConnectorStatus>? _loginInFlight;
+
+  static Future<ISchoolPlusConnectorStatus> _login() => _loginInFlight ??= () async {
+    final account = LocalStorage.instance.getAccount();
+    ISchoolPlusConnectorStatus status;
+    try {
+      status = await ISchoolPlusConnector.login(account);
+    } on DioException {
+      status = await ISchoolPlusConnector.login(account);
+    }
+    isLogin = status == ISchoolPlusConnectorStatus.loginSuccess;
+    return status;
+  }().whenComplete(() => _loginInFlight = null);
+
+  /// Runs [fetch], which must be safe to repeat. A failure is retried once, and
+  /// an expired iStudy session gets one new login.
+  Future<ReturnWithStatus<V>> fetchWithSession<V>(Future<ReturnWithStatus<V>> Function() fetch) async {
+    var retried = false;
+    var loggedInAgain = false;
+    while (true) {
+      final value = await fetch();
+      if (value.status == IPlusReturnStatus.fail && !retried) {
+        retried = true;
+      } else if (value.status == IPlusReturnStatus.sessionExpired && !loggedInAgain) {
+        loggedInAgain = true;
+        isLogin = false;
+        if (await _ensureIStudyLogin() != TaskStatus.success) return value;
+      } else {
+        return value;
       }
     }
-    return status;
   }
 
   @override

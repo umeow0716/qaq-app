@@ -16,13 +16,14 @@ class IPlusCourseFileTask extends IPlusSystemTask<List<CourseFileJson>> {
     final status = await super.execute();
     if (status == TaskStatus.success) {
       super.onStart(R.current.getISchoolPlusCourseFile);
-      final value = await ISchoolPlusConnector.getCourseFile(id);
+      final value = await fetchWithSession(() => ISchoolPlusConnector.getCourseFile(id));
       super.onEnd();
       switch (value.status) {
         case IPlusReturnStatus.success:
           result = value.result;
           return TaskStatus.success;
         case IPlusReturnStatus.fail:
+        case IPlusReturnStatus.sessionExpired:
           return super.onError(R.current.getISchoolPlusCourseFileError);
         case IPlusReturnStatus.noPermission:
           final parameter = MsgDialogParameter(
