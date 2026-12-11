@@ -16,6 +16,9 @@ analyzer:
     strict-raw-types: false
   errors:
     todo: ignore
+    # Flutter 3.50 deprecates package:flutter/material.dart in favour of
+    # package:material_ui, but get 4 (GetMaterialApp) has not migrated yet.
+    deprecated_member_use: ignore
 
 linter:
   rules:
