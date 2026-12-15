@@ -42,13 +42,42 @@ class _SocketBackedVirtualByteSocket implements VirtualByteSocket {
   }
 }
 
+// Issue a fresh short-lived server certificate so platform TLS checks stay
+// enabled without a calendar-dependent fixture.
+Future<Directory> _createLocalhostIdentity() async {
+  final directory = await Directory.systemTemp.createTemp('qaq-localhost-');
+  addTearDown(() async {
+    await directory.delete(recursive: true);
+  });
+  final result = await Process.run('openssl', [
+    'req',
+    '-new',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-sha256',
+    '-days',
+    '1',
+    '-config',
+    'test/global_protect/fixtures/localhost.cnf',
+    '-keyout',
+    '${directory.path}/key.pem',
+    '-out',
+    '${directory.path}/cert.pem',
+  ]);
+  if (result.exitCode != 0) fail('Could not generate localhost test certificate: ${result.stderr}');
+  return directory;
+}
+
 void main() {
   test('HTTPS HttpClient request travels through the virtual socket connection factory', () async {
+    final identity = await _createLocalhostIdentity();
+    final certificate = '${identity.path}/cert.pem';
     final serverContext = SecurityContext()
-      ..useCertificateChain('test/global_protect/fixtures/localhost-cert.pem')
-      ..usePrivateKey('test/global_protect/fixtures/localhost-key.pem');
-    final clientContext = SecurityContext(withTrustedRoots: false)
-      ..setTrustedCertificates('test/global_protect/fixtures/localhost-cert.pem');
+      ..useCertificateChain(certificate)
+      ..usePrivateKey('${identity.path}/key.pem');
+    final clientContext = SecurityContext(withTrustedRoots: false)..setTrustedCertificates(certificate);
 
     final server = await SecureServerSocket.bind(InternetAddress.loopbackIPv4, 0, serverContext);
 

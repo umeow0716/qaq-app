@@ -76,6 +76,10 @@ indicate current project ownership or affiliation.
   flutter pub get
   ```
 
+Running `flutter test` requires `openssl` on your PATH. The GlobalProtect HTTPS
+test generates a one-day localhost certificate and removes it and its private
+key during teardown.
+
 Desktop HTTP uses [native_dio_adapter_desktop](https://github.com/umeow0716/native_dio_adapter_desktop):
 WinHTTP on Windows and rhttp on Linux. GP traffic uses the same local CONNECT proxy as WebView;
 Dio continues to manage cookies and redirects. Android/iOS retain `native_dio_adapter`.
