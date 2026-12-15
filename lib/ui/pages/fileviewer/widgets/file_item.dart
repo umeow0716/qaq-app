@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:qaq_app/src/util/file_utils.dart';
-import 'package:open_filex/open_filex.dart';
+import 'package:qaq_app/src/util/file_action_util.dart';
 import 'package:path/path.dart';
 
 import 'file_icon.dart';
@@ -16,7 +16,7 @@ class FileItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    onTap: () => OpenFilex.open(file.path),
+    onTap: () => FileActionUtil.open(file.path),
     contentPadding: const EdgeInsets.all(0),
     leading: FileIcon(file: file),
     title: Text(basename(file.path), style: const TextStyle(fontSize: 14), maxLines: 2),

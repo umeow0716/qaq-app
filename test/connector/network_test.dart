@@ -38,12 +38,12 @@ void main() {
     expect(adapter, isA<NativeDesktopAdapter>());
   }, skip: !Platform.isWindows && !Platform.isLinux);
 
-  test('macOS uses the URLSession adapter', () {
+  test('Apple platforms use the URLSession adapter', () {
     final adapter = createPlatformHttpClientAdapter();
     addTearDown(adapter.close);
     expect(adapter, isA<NativeAdapter>());
     expect((adapter as NativeAdapter).adapter, isA<CupertinoAdapter>());
-  }, skip: !Platform.isMacOS);
+  }, skip: !Platform.isIOS && !Platform.isMacOS);
 
   test('normal hosts bypass route lookup even with study redirect data', () async {
     final direct = RecordingAdapter((_) => ResponseBody.fromString('direct', 200));

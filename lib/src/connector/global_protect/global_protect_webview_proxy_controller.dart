@@ -56,7 +56,7 @@ class GlobalProtectWebViewProxyController {
       return false;
     }
 
-    if (Platform.isMacOS) {
+    if (Platform.isIOS || Platform.isMacOS) {
       await _channel.invokeMethod<void>('set_webview_proxy_override', {'port': port, 'hosts': hosts});
       return false;
     }
@@ -74,7 +74,7 @@ class GlobalProtectWebViewProxyController {
     }
 
     throw UnsupportedError(
-      'The experimental iStudy WebView VPN bridge currently supports Android, Windows, Linux, and macOS only.',
+      'The experimental iStudy WebView VPN bridge currently supports Android, iOS 17+, Windows, Linux, and macOS only.',
     );
   }
 
@@ -98,7 +98,7 @@ class GlobalProtectWebViewProxyController {
       return false;
     }
 
-    if (Platform.isMacOS) {
+    if (Platform.isIOS || Platform.isMacOS) {
       await _channel.invokeMethod<void>('clear_webview_proxy_override');
       return true;
     }

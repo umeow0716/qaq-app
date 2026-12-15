@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'ios_transfers.dart';
+import 'webview_download_filename.dart';
 
 import 'package:qaq_app/debug/log/log.dart';
 import 'package:qaq_app/src/connector/network.dart';
@@ -12,17 +15,27 @@ import 'file_store.dart';
 class FileDownload {
   static Future<void> download(String url, String dirName, [String name = "", String? referer]) async {
     final path = await FileStore.getDownloadDir(dirName);
-    String? realFileName = "";
+    if (Platform.isIOS && await IosTransfers.enqueue(url, dirName, name, referer)) return;
+    final transfer = 'dio-${DateTime.now().microsecondsSinceEpoch}';
+    String? realFileName;
     String? fileExtension = "";
     referer = referer ?? url;
     Log.d("file download \n url: $url \n referer: $referer");
     final value = ReceivedNotification(title: name, body: R.current.prepareDownload, payload: null); //通知窗訊息
     final cancelToken = CancelToken();
-    await Notifications.instance.showIndeterminateProgressNotification(value);
+    if (Platform.isIOS) {
+      await IosTransfers.begin(transfer, name);
+    } else {
+      await Notifications.instance.showIndeterminateProgressNotification(value);
+    }
     value.title = name;
 
     int nowSize = 0;
     onReceiveProgress(int count, int total) {
+      if (Platform.isIOS) {
+        IosTransfers.update(transfer, realFileName ?? name, count, total);
+        return;
+      }
       value.body = FileUtils.formatBytes(count, 2);
       if ((nowSize + 1024 * 128) > count && nowSize != 0) {
         return;
@@ -72,6 +85,12 @@ class FileDownload {
             }
           }
           realFileName = realFileName ?? name;
+          if (Platform.isIOS) {
+            final file = IosTransfers.reserve(transfer, path, realFileName!);
+            realFileName = file.split('/').last;
+            return file;
+          }
+          realFileName = sanitizeWebViewDownloadFilename(realFileName!);
           return "$path/$realFileName";
         },
         onReceiveProgress: onReceiveProgress,
@@ -97,6 +116,8 @@ class FileDownload {
           dialogType: DialogType.warning,
         ),
       ).show();
+    } finally {
+      if (Platform.isIOS) await IosTransfers.end(transfer);
     }
 
     if (!hasError) {

@@ -19,7 +19,7 @@
 QAQ is an independently maintained campus life assistant for National Taipei University of Technology (NTUT)
 students. It provides quick access to course tables, classrooms, grades, calendars, and supported NTUT web services.
 
-QAQ supports Android and iOS/iPadOS.
+QAQ supports Android and iOS/iPadOS 17 or later.
 
 > [!IMPORTANT]
 > QAQ is an independent community-maintained project. It is not an official NTUT application and is not affiliated
@@ -80,9 +80,28 @@ Running `flutter test` requires `openssl` on your PATH. The GlobalProtect HTTPS
 test generates a one-day localhost certificate and removes it and its private
 key during teardown.
 
+For iOS, use Xcode 26 or later with Swift Package Manager and run
+`flutter build ios --simulator --debug --flavor beta`. The app uses the shared
+Icon Composer artwork in `macos/Runner/QAQ.icon`. For device builds, sign
+`Runner` and `CourseWidget` with the same team and enable the App Group
+`group.dev.umeow.qaq` for both targets.
+
+Choose **Set as home screen widget** from the course table menu. Small and
+medium widgets show upcoming classes from the selected week. Large and
+extra-large widgets show the full timetable. Tap to open QAQ. Repeat the menu
+action after schedule changes. Signing out clears the snapshot.
+
+On iOS, open a `.qaqschedule` file or a QAQ schedule link to review an import.
+Downloads appear in **Files → On My iPhone/iPad → QAQ → QAQ**. Public HTTPS
+downloads can continue in a background URLSession. Keep QAQ open for long
+WebKit, authenticated or VPN transfers. iOS grants only limited extra time
+after the app moves to the background.
+
 Desktop HTTP uses [native_dio_adapter_desktop](https://github.com/umeow0716/native_dio_adapter_desktop):
 WinHTTP on Windows and rhttp on Linux. GP traffic uses the same local CONNECT proxy as WebView;
-Dio continues to manage cookies and redirects. Android/iOS retain `native_dio_adapter`.
+Dio continues to manage cookies and redirects. Android, iOS and macOS use
+`native_dio_adapter` for direct requests. On iOS and macOS, VPN requests use
+the shared URLSession and WebKit bridge in `apple/AppleNetworkBridge.swift`.
 
 Linux builds require the stable Rust toolchain installed with [rustup](https://rustup.rs/).
 Only Linux compiles the adapter’s bundled rhttp backend. Windows uses system WinHTTP, and mobile

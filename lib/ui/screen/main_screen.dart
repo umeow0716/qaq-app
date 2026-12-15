@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:eva_icons_flutter/eva_icons_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:qaq_app/src/file/ios_transfers.dart';
+import 'package:qaq_app/ui/pages/coursetable/course_table_share_page.dart';
 import 'package:qaq_app/debug/log/log.dart';
 import 'package:qaq_app/src/connector/ntut_connector.dart';
 import 'package:qaq_app/src/notifications/notifications.dart';
@@ -35,8 +37,48 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   void initState() {
-    appInit();
     super.initState();
+    if (Platform.isIOS) {
+      IosTransfers.channel.setMethodCallHandler((call) async {
+        if (call.method == 'scheduleAvailable') await _drainSchedules();
+        if (call.method == 'progress') {
+          final args = call.arguments as Map;
+          IosTransfers.update(args['id'], args['name'], args['received'], args['total']);
+        }
+        if (call.method == 'finished') IosTransfers.remove(call.arguments['id']);
+      });
+    }
+    appInit();
+  }
+
+  bool _opening = false;
+
+  Future<void> _drainSchedules() async {
+    if (_opening || !mounted || _pageList.isEmpty) return;
+    _opening = true;
+    try {
+      while (mounted) {
+        final value = await IosTransfers.channel.invokeMethod<String>('take_schedule');
+        if (value == null || !mounted) break;
+        if (value == 'qaq://course-table/view') {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          if (_pageController.hasClients) _onTap(0);
+        } else {
+          await Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => CourseTableSharePage(incoming: value)));
+        }
+      }
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (Platform.isIOS) IosTransfers.channel.setMethodCallHandler(null);
+    _pageController.dispose();
+    super.dispose();
   }
 
   void appInit() async {
@@ -69,6 +111,7 @@ class _MainScreenState extends State<MainScreen> {
       unawaited(CourseTableCloudSync.instance.syncOnAppOpen(sessionAlreadyAuthenticated: true));
     }
 
+    if (!mounted) return;
     setState(() {
       _pageList = [];
       _pageList.add(const CourseTablePage());
@@ -76,6 +119,7 @@ class _MainScreenState extends State<MainScreen> {
       _pageList.add(const ScoreViewerPage());
       _pageList.add(OtherPage(_pageController));
     });
+    if (Platform.isIOS) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_drainSchedules()));
   }
 
   Future<TaskStatus> checkIfLogin() {
@@ -100,6 +144,7 @@ class _MainScreenState extends State<MainScreen> {
         return const DesktopMainScreen();
       }
 
+      final wide = Platform.isIOS && MediaQuery.sizeOf(context).width >= 768;
       return PopScope<void>(
         canPop: _closeAppCount > 0,
         onPopInvokedWithResult: (didPop, result) {
@@ -120,8 +165,27 @@ class _MainScreenState extends State<MainScreen> {
         },
         child: Scaffold(
           backgroundColor: Theme.of(context).colorScheme.surface,
-          body: _buildPageView(),
-          bottomNavigationBar: _buildBottomNavigationBar(),
+          body: wide
+              ? Row(
+                  children: [
+                    SafeArea(
+                      right: false,
+                      child: NavigationRail(
+                        selectedIndex: _currentIndex,
+                        labelType: NavigationRailLabelType.all,
+                        onDestinationSelected: _onTap,
+                        destinations: [
+                          for (final item in _destinations)
+                            NavigationRailDestination(icon: item.icon, label: Text(item.label!)),
+                        ],
+                      ),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: _buildPageView()),
+                  ],
+                )
+              : _buildPageView(),
+          bottomNavigationBar: wide ? null : _buildBottomNavigationBar(),
         ),
       );
     },
@@ -138,16 +202,18 @@ class _MainScreenState extends State<MainScreen> {
     currentIndex: _currentIndex,
     type: BottomNavigationBarType.fixed,
     onTap: _onTap,
-    items: [
-      BottomNavigationBarItem(icon: const Icon(EvaIcons.clockOutline), label: R.current.titleCourse),
-      BottomNavigationBarItem(icon: const Icon(EvaIcons.calendarOutline), label: R.current.calendar),
-      BottomNavigationBarItem(icon: const Icon(EvaIcons.bookOpenOutline), label: R.current.titleScore),
-      BottomNavigationBarItem(icon: const Icon(EvaIcons.menu), label: R.current.titleOther),
-    ],
+    items: _destinations,
   );
 
+  List<BottomNavigationBarItem> get _destinations => [
+    BottomNavigationBarItem(icon: const Icon(EvaIcons.clockOutline), label: R.current.titleCourse),
+    BottomNavigationBarItem(icon: const Icon(EvaIcons.calendarOutline), label: R.current.calendar),
+    BottomNavigationBarItem(icon: const Icon(EvaIcons.bookOpenOutline), label: R.current.titleScore),
+    BottomNavigationBarItem(icon: const Icon(EvaIcons.menu), label: R.current.titleOther),
+  ];
+
   void _onTap(int index) {
-    _pageController.jumpToPage(index);
+    if (_pageController.hasClients && _pageList.isNotEmpty) _pageController.jumpToPage(index);
   }
 
   void _onPageChanged(int index) {

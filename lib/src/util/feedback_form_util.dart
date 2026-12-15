@@ -10,9 +10,10 @@ class FeedbackFormUtil {
     try {
       final deviceInfo = await _platform.invokeMapMethod<String, dynamic>('get_feedback_device_info');
       final model = deviceInfo?['model']?.toString().trim();
-      final androidRelease = deviceInfo?['androidRelease']?.toString().trim();
-      if (model != null && model.isNotEmpty && androidRelease != null && androidRelease.isNotEmpty) {
-        return AppLink.feedbackFormUrl(deviceModel: model, androidRelease: androidRelease);
+      final system = deviceInfo?['system']?.toString() ?? 'Android';
+      final release = (deviceInfo?['release'] ?? deviceInfo?['androidRelease'])?.toString().trim();
+      if (model != null && model.isNotEmpty && release != null && release.isNotEmpty) {
+        return AppLink.feedbackFormUrl(deviceModel: model, system: system, release: release);
       }
     } on PlatformException catch (error, stackTrace) {
       Log.eWithStack(error, stackTrace);

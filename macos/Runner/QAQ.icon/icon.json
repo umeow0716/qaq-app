@@ -60,7 +60,7 @@
   ],
   "supported-platforms": {
     "squares": [
-      "macOS"
+      "iOS", "macOS"
     ]
   }
 }

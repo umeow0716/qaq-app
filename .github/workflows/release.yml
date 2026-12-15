@@ -321,6 +321,45 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  ios:
+    name: iOS unsigned release build
+    needs: prepare
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Select Xcode with Icon Composer support
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: bash scripts/codegen.sh
+
+      - name: Build and verify iOS app with WidgetKit extension
+        run: |
+          flutter build ios --release --no-codesign --flavor real
+          test -x build/ios/iphoneos/Runner.app/PlugIns/CourseWidget.appex/CourseWidget
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app build/ios/qaq-ios-unsigned.zip
+
+      # Keep unsigned builds out of the public release assets.
+      - name: Upload unsigned iOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-unsigned-${{ github.sha }}
+          path: build/ios/qaq-ios-unsigned.zip
+          if-no-files-found: error
+          retention-days: 14
+
   macos:
     name: macOS ${{ matrix.arch }} release artifact
     needs: prepare

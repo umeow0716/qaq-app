@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:open_filex/open_filex.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/services.dart';
 import 'package:mime/mime.dart';
@@ -10,6 +11,11 @@ class FileActionUtil {
   FileActionUtil._();
 
   static const MethodChannel _platform = MethodChannel(AppConfig.methodChannelName);
+
+  static Future<void> open(String filePath) async {
+    if (Platform.isIOS && await _platform.invokeMethod<bool>('preview_file', filePath) == true) return;
+    await OpenFilex.open(filePath);
+  }
 
   static Future<String?> saveAs(String filePath) async {
     final file = File(filePath);

@@ -6,9 +6,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:qaq_app/src/config/app_config.dart';
 
-/// Uses URLSession over the GlobalProtect CONNECT listener on macOS.
-class MacOSProxyAdapter implements HttpClientAdapter {
-  MacOSProxyAdapter(this.port);
+/// Uses URLSession over the GlobalProtect CONNECT listener on iOS and macOS.
+class AppleProxyAdapter implements HttpClientAdapter {
+  AppleProxyAdapter(this.port);
 
   static const _channel = MethodChannel(AppConfig.methodChannelName);
   static int _nextRequest = 0;
@@ -36,7 +36,7 @@ class MacOSProxyAdapter implements HttpClientAdapter {
 
     void checkCancellation() {
       if (_closed || cancelled) {
-        throw DioException.requestCancelled(requestOptions: options, reason: 'macOS proxy request cancelled');
+        throw DioException.requestCancelled(requestOptions: options, reason: 'Apple proxy request cancelled');
       }
     }
 

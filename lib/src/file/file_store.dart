@@ -1,46 +1,37 @@
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qaq_app/src/file/webview_download_filename.dart';
 
 class FileStore {
-  static const storeKey = "downloadPath";
+  static Future<String>? _iosRoot;
 
   static Future<String> findLocalPath() async {
-    final filePath = await _getFilePath();
-    final directory = filePath != null || Platform.isAndroid
-        ? await getExternalStorageDirectory()
-        : await getApplicationSupportDirectory();
+    if (Platform.isIOS) return _iosRoot ??= _prepareIosRoot();
+    final external = Platform.isAndroid ? await getExternalStorageDirectory() : null;
+    final base = external ?? await getApplicationSupportDirectory();
+    return (await Directory(path.join(base.path, 'QAQ')).create(recursive: true)).path;
+  }
 
-    final targetDir = Directory('${directory?.path ?? ''}/QAQ');
-    final hasExisted = await targetDir.exists();
-    if (!hasExisted) {
-      targetDir.create();
-    }
+  static Future<String> _prepareIosRoot() async {
+    final documents = await getApplicationDocumentsDirectory();
+    final support = await getApplicationSupportDirectory();
+    final old = Directory(path.join(support.path, 'QAQ'));
+    final root = Directory(path.join(documents.path, 'QAQ'));
+    if (await old.exists() && !await root.exists()) await old.rename(root.path);
+    return (await root.create(recursive: true)).path;
+  }
 
-    return targetDir.path;
+  static String folderName(String name) {
+    final parts = name.split('/').where((part) => part.isNotEmpty).map(sanitizeWebViewDownloadFilename);
+    return parts.isEmpty ? 'Downloads' : path.joinAll(parts);
   }
 
   static Future<String> getDownloadDir(String name) async {
-    final localPath = '${await findLocalPath()}/$name';
-    final savedDir = Directory(localPath);
-    final hasExisted = await savedDir.exists();
-
-    if (!hasExisted) {
-      savedDir.create();
-    }
-
-    return savedDir.path;
-  }
-
-  static Future<Directory?> _getFilePath() async {
-    final pref = await SharedPreferences.getInstance();
-    final path = pref.getString(storeKey);
-    if (path != null && path.isNotEmpty) {
-      return Directory(base64Decode(path).toString());
-    }
-
-    return null;
+    final root = await findLocalPath();
+    final directory = Directory(path.join(root, folderName(name)));
+    await directory.create(recursive: true);
+    return directory.path;
   }
 }

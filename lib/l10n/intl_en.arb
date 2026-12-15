@@ -112,6 +112,7 @@
   "downloadPath": "Download path",
   "developerMode": "Developer options",
   "openExternalVideo": "Use an external video player",
+  "iosExternalVideoHint": "Use VLC when available, otherwise use the built-in player",
   "openExternalVideoHint": "MX Player is recommended",
   "checkIPlusNew": "Check for new iPlus announcements",
   "informationSystem": "Information system",

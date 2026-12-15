@@ -558,7 +558,8 @@ class _CourseTablePageState extends State<CourseTablePage> {
               PopupMenuItem(value: 0, child: Text(R.current.switchCourseTableLayout)),
               PopupMenuItem(value: 1, child: Text(R.current.searchCredit)),
               PopupMenuItem(value: 2, child: Text(R.current.loadFavorite)),
-              if (Platform.isAndroid) PopupMenuItem(value: 3, child: Text(R.current.setAsAndroidWeight)),
+              if (Platform.isAndroid || Platform.isIOS)
+                PopupMenuItem(value: 3, child: Text(R.current.setAsAndroidWeight)),
             ],
           ),
         ],
@@ -1264,13 +1265,17 @@ class _CourseTablePageState extends State<CourseTablePage> {
     });
 
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
     if (byteData == null) return;
     final pngBytes = byteData.buffer.asUint8List();
     final imgFile = File('$path/course_widget.png');
 
-    await imgFile.writeAsBytes(pngBytes);
+    if (Platform.isAndroid) await imgFile.writeAsBytes(pngBytes);
 
-    final result = await platform.invokeMethod('update_home_screen_weight');
+    final result = await platform.invokeMethod<bool>(
+      'update_home_screen_weight',
+      Platform.isIOS ? {'png': pngBytes, 'lessons': courseTableControl.widgetLessons()} : null,
+    );
 
     Log.d("complete $result");
 

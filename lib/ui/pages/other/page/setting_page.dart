@@ -50,7 +50,7 @@ class _SettingPageState extends State<SettingPage> {
     listViewData.add(_buildFollowSystemThemeSetting());
     listViewData.add(_buildDarkModeSetting());
 
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       listViewData.add(_buildOpenExternalVideoSetting());
     }
 
@@ -174,7 +174,7 @@ class _SettingPageState extends State<SettingPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(R.current.openExternalVideo, style: textTitle),
-          Text(R.current.openExternalVideoHint, style: textBody),
+          Text(Platform.isIOS ? R.current.iosExternalVideoHint : R.current.openExternalVideoHint, style: textBody),
         ],
       ),
       value: LocalStorage.instance.getOtherSetting().useExternalVideoPlayer,

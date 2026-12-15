@@ -112,6 +112,7 @@
   "downloadPath": "下載位置",
   "developerMode": "開發人員選項",
   "openExternalVideo": "使用外置播放器",
+  "iosExternalVideoHint": "使用 VLC，未安裝時改用內建播放器",
   "openExternalVideoHint": "推薦使用MX player",
   "noSupportExternalVideoPlayer": "沒有支持的外置播放器",
   "checkIPlusNew": "檢查IPlus最新公告",
