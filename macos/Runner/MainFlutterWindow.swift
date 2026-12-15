@@ -22,6 +22,13 @@ class MainFlutterWindow: NSWindow {
       case "cancel_vpn_http_request":
         vpnTransport.cancel(call.arguments as? Int)
         result(nil)
+      case "reveal_download":
+        guard let path = call.arguments as? String else {
+          result(FlutterError(code: "INVALID_DOWNLOAD_PATH", message: nil, details: nil))
+          return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        result(nil)
       case "set_webview_cookie":
         Self.setWebViewCookie(call, result: result)
       case "set_webview_proxy_override", "clear_webview_proxy_override":

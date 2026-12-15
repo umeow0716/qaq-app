@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:qaq_app/src/file/desktop_download_manager.dart';
 import 'package:qaq_app/src/r.dart';
+import 'package:qaq_app/src/util/desktop_download_actions.dart';
 import 'package:qaq_app/src/util/file_utils.dart';
 
 class DesktopDownloadPanel extends StatelessWidget {
@@ -78,12 +81,25 @@ class _DownloadItemTile extends StatelessWidget {
 
   final DesktopDownloadItem item;
 
+  Future<void> _act(BuildContext context, String path, DesktopDownloadAction action) async {
+    var success = false;
+    try {
+      success = await performDesktopDownloadAction(path, action);
+    } catch (_) {
+      // Report failures from the system's file handler in the downloads UI.
+    }
+    if (!success && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(R.current.downloadActionFailed)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final progress = item.progress;
     final failed = item.status == DesktopDownloadStatus.failed;
     final completed = item.status == DesktopDownloadStatus.completed;
+    final savedPath = item.savedPath;
 
     String status;
     if (failed) {
@@ -109,23 +125,47 @@ class _DownloadItemTile extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: failed ? colorScheme.error : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  status,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 11, color: failed ? colorScheme.error : colorScheme.onSurfaceVariant),
+              if (completed && savedPath != null && File(savedPath).existsSync()) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                  tooltip: R.current.showDownloadInFolder,
+                  onPressed: () => _act(context, savedPath, DesktopDownloadAction.reveal),
+                  icon: const Icon(Icons.folder_open_outlined, size: 19),
                 ),
-              ),
+                IconButton(
+                  constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                  tooltip: R.current.openDownloadedFile,
+                  onPressed: () => _act(context, savedPath, DesktopDownloadAction.open),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 19),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 7),
