@@ -90,7 +90,7 @@ class CourseSemesterTask extends CourseSystemTask<List<SemesterJson>> {
               ],
             ),
           ),
-          transitionDuration: Platform.isWindows || Platform.isLinux ? Duration.zero : null,
+          transitionDuration: Platform.isWindows || Platform.isLinux || Platform.isMacOS ? Duration.zero : null,
         ) ??
         before;
     value.add(select);

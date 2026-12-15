@@ -121,7 +121,9 @@ class _VideoPlayer extends State<ClassVideoPlayer> {
         ),
       ),
       barrierDismissible: true,
-      transitionDuration: Platform.isWindows || Platform.isLinux ? const Duration(milliseconds: 160) : null,
+      transitionDuration: Platform.isWindows || Platform.isLinux || Platform.isMacOS
+          ? const Duration(milliseconds: 160)
+          : null,
     );
 
     if (urlStr == null) {

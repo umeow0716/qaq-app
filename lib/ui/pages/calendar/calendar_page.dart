@@ -21,7 +21,7 @@ class _CalendarPageState extends State<CalendarPage> {
   NTUTCalendarJson? _selectedDesktopEvent;
   late final Future<void> _initialLoadFuture;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   void initState() {

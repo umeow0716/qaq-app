@@ -10,6 +10,7 @@ analyzer:
     - ios/**
     - windows/**
     - linux/**
+    - macos/**
   language:
     strict-casts: false
     strict-inference: false

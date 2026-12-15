@@ -64,7 +64,7 @@ class MsgDialog {
     if (dialogContext == null || _isShowing) return Future<void>.value();
 
     _isShowing = true;
-    final disableTransition = Platform.isWindows || Platform.isLinux;
+    final disableTransition = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
     return showGeneralDialog<void>(
       context: dialogContext,
@@ -192,7 +192,7 @@ class _MsgDialogView extends StatelessWidget {
       ),
     );
 
-    if (!Platform.isWindows && !Platform.isLinux) return dialog;
+    if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) return dialog;
 
     return CallbackShortcuts(
       bindings: {

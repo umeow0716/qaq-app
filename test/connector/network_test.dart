@@ -7,6 +7,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/io.dart';
 import 'package:dio_redirect_interceptor/dio_redirect_interceptor.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:native_dio_adapter/native_dio_adapter.dart';
 import 'package:native_dio_adapter_desktop/native_dio_adapter_desktop.dart';
 import 'package:qaq_app/src/connector/global_protect/global_protect_dio_adapter.dart';
 import 'package:qaq_app/src/connector/global_protect/global_protect_routing.dart';
@@ -36,6 +37,13 @@ void main() {
     addTearDown(adapter.close);
     expect(adapter, isA<NativeDesktopAdapter>());
   }, skip: !Platform.isWindows && !Platform.isLinux);
+
+  test('macOS uses the URLSession adapter', () {
+    final adapter = createPlatformHttpClientAdapter();
+    addTearDown(adapter.close);
+    expect(adapter, isA<NativeAdapter>());
+    expect((adapter as NativeAdapter).adapter, isA<CupertinoAdapter>());
+  }, skip: !Platform.isMacOS);
 
   test('normal hosts bypass route lookup even with study redirect data', () async {
     final direct = RecordingAdapter((_) => ResponseBody.fromString('direct', 200));

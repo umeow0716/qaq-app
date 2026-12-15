@@ -129,6 +129,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     await _configureDesktopBlobDownloadChannel(controller);
     await _configureLinuxFileTransfer(controller);
     await _configureWindowsFileTransfer(controller);
+    await _configureMacOSFileTransfer(controller);
     await _configureWindowsWebResourceDebug(controller);
     _controller = controller;
     await setInitialCookies();
@@ -383,6 +384,57 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     await error.cancel();
   }
 
+  Future<void> _configureMacOSFileTransfer(WebViewController controller) async {
+    if (!Platform.isMacOS) return;
+
+    final downloads = <String, ({int overlayId, int total})>{};
+    await controller.setDownloadDelegate(
+      WebViewDownloadDelegate(
+        onDownloadRequest: (request) async {
+          final directory = await _desktopDownloadsDirectory();
+          final filename = sanitizeWebViewDownloadFilename(request.suggestedFilename ?? 'download');
+          final destination = await _nextAvailableDownloadFile(directory, filename);
+          if (mounted) {
+            final overlayId = ++_downloadOverlaySequence;
+            downloads[request.id] = (overlayId: overlayId, total: request.contentLength ?? -1);
+            await _showDownloadOverlayItem(
+              id: overlayId,
+              filename: path.basename(destination.path),
+              filePath: destination.path,
+            );
+          }
+          return WebViewDownloadDecision.saveToFile(destination.path);
+        },
+        onDownloadProgress: (progress) {
+          final download = downloads[progress.id];
+          if (!mounted || download == null) return;
+          final total = progress.totalBytes;
+          _updateDownloadOverlayProgress(
+            id: download.overlayId,
+            received: progress.bytesReceived,
+            total: total != null && total > 0 ? total : download.total,
+          );
+        },
+        onDownloadResult: (result) {
+          final download = downloads.remove(result.id);
+          if (!mounted || download == null) return;
+          final filePath = result.path;
+          unawaited(
+            _finishDownloadOverlayItem(
+              id: download.overlayId,
+              status: result.status == WebViewDownloadStatus.completed
+                  ? _DownloadOverlayStatus.completed
+                  : _DownloadOverlayStatus.failed,
+              filename: filePath == null ? null : path.basename(filePath),
+              filePath: filePath,
+              message: result.description,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _configureWindowsFileTransfer(WebViewController controller) async {
     if (!Platform.isWindows) return;
 
@@ -518,7 +570,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     File? destination;
 
     try {
-      final downloadsDirectory = await _linuxDownloadsDirectory();
+      final downloadsDirectory = await _desktopDownloadsDirectory();
       final sourceUri = Uri.parse(request.url);
       final filename = _linuxDownloadFilename(request, sourceUri, filenameHint: filenameHint);
       destination = await _nextAvailableDownloadFile(downloadsDirectory, filename);
@@ -662,7 +714,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     int? overlayId;
 
     try {
-      final downloadsDirectory = await _linuxDownloadsDirectory();
+      final downloadsDirectory = await _desktopDownloadsDirectory();
       final filename = _linuxDownloadFilename(request, sourceUri, filenameHint: filenameHint);
       final destination = await _nextAvailableDownloadFile(downloadsDirectory, filename);
       overlayId = ++_downloadOverlaySequence;
@@ -1011,7 +1063,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
 ''';
   }
 
-  Future<Directory> _linuxDownloadsDirectory() async {
+  Future<Directory> _desktopDownloadsDirectory() async {
     final desktopDownloadsDirectory = await getDownloadsDirectory();
     if (desktopDownloadsDirectory != null) {
       await desktopDownloadsDirectory.create(recursive: true);
@@ -1020,7 +1072,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
 
     final home = Platform.environment['HOME'];
     if (home == null || home.isEmpty) {
-      throw StateError('Unable to resolve HOME for Linux downloads.');
+      throw StateError('Unable to resolve the desktop Downloads folder.');
     }
     final fallback = Directory(path.join(home, 'Downloads'));
     await fallback.create(recursive: true);
@@ -1087,14 +1139,9 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       case IStudyAccessRoute.vpn:
         if (_vpnProxyEnabled) return NavigationDecision.navigate;
         try {
-          if (Platform.isWindows) {
-            GlobalProtectDebug.log('enabling Windows GP routing before allowing original iStudy navigation');
+          if (Platform.isWindows || Platform.isMacOS) {
+            // Resume the original navigation so SSO can retain its method and body.
             await _enableWebViewProxy();
-            // webview_all defers Windows network navigation policy at
-            // WebResourceRequested, so the original request (including POST
-            // body and request-specific headers) can continue unchanged once
-            // the loopback bridge starts routing iStudy through GlobalProtect.
-            GlobalProtectDebug.log('Windows GP routing active; allowing original iStudy navigation');
             return NavigationDecision.navigate;
           }
 

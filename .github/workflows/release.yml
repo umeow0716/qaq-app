@@ -321,9 +321,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  macos:
+    name: macOS ${{ matrix.arch }} release artifact
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+            excluded-arch: arm64
+          - arch: arm64
+            runner: macos-15
+            excluded-arch: x86_64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: bash scripts/codegen.sh
+
+      - name: Build macOS release
+        env:
+          EXCLUDED_ARCH: ${{ matrix.excluded-arch }}
+        run: |
+          set -euo pipefail
+          printf '\nEXCLUDED_ARCHS = %s\n' "$EXCLUDED_ARCH" >> macos/Runner/Configs/Release.xcconfig
+          flutter build macos --release --flavor real
+
+      - name: Package macOS app
+        id: package
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
+          MACOS_ARCH: ${{ matrix.arch }}
+          # Developer ID Application identity (.p12) and App Store Connect team API key (.p8).
+          # With all five secrets unset, only an Actions artifact is uploaded.
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_API_KEY_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: bash scripts/package_macos.sh
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.artifact-name }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
   publish:
     name: Publish GitHub Release
-    needs: [prepare, android, windows, linux]
+    needs: [prepare, android, windows, linux, macos]
     if: needs.prepare.outputs.publish-release == 'true'
     runs-on: ubuntu-latest
     permissions:

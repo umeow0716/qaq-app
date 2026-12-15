@@ -139,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           autofillHints: const [AutofillHints.password],
                           onEditingComplete: () {
                             TextInput.finishAutofillContext();
-                            if (Platform.isWindows || Platform.isLinux) {
+                            if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
                               _loginPress(context);
                               return;
                             }

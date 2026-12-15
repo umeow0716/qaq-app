@@ -57,7 +57,7 @@ class GraduationPicker {
     if (!_isShowing) {
       try {
         const dialog = GraduationPickerWidget();
-        final isDesktop = Platform.isWindows || Platform.isLinux;
+        final isDesktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
         Get.dialog<GraduationInformationJson>(
           PopScope<void>(
             canPop: _barrierDismissible,

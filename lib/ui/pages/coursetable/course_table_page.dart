@@ -496,7 +496,7 @@ class _CourseTablePageState extends State<CourseTablePage> {
     });
   }
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   Widget build(BuildContext context) {

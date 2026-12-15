@@ -90,7 +90,7 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) => Consumer<AppProvider>(
     builder: (context, appProvider, child) {
-      if (Platform.isWindows || Platform.isLinux) {
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
         if (_pageList.isEmpty) {
           return Scaffold(
             backgroundColor: Theme.of(context).colorScheme.surface,

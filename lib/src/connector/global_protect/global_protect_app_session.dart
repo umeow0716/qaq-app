@@ -15,6 +15,7 @@ import 'global_protect_idle.dart';
 import 'global_protect_models.dart';
 import 'global_protect_session_cache.dart';
 import 'global_protect_session_manager.dart';
+import 'macos_proxy_adapter.dart';
 
 /// Process-local owner for the app's experimental GlobalProtect connection.
 ///
@@ -258,7 +259,7 @@ class GlobalProtectAppSession {
   }
 
   Future<HttpClientAdapter> ensureDioAdapter({required Future<int> Function() proxyPort}) async {
-    if (Platform.isWindows || Platform.isLinux) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       await ensureConnected();
       final generation = _runtimeGeneration;
       final port = await proxyPort();
@@ -268,7 +269,9 @@ class GlobalProtectAppSession {
       if (_dioProxyPort != port || _dioAdapter == null) {
         _dioAdapter?.close(force: true);
         // Mixed-version rustls ClientHello succeeds inside the ESP tunnel.
-        _dioAdapter = createDesktopProxyAdapter(port, linuxAllowTls12: true);
+        _dioAdapter = Platform.isMacOS
+            ? MacOSProxyAdapter(port)
+            : createDesktopProxyAdapter(port, linuxAllowTls12: true);
         _dioProxyPort = port;
       }
       return _dioAdapter!;

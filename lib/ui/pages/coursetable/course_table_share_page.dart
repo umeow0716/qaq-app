@@ -45,7 +45,7 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
   bool _sharing = false;
   bool _importing = false;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   bool get _canScan => Platform.isAndroid || Platform.isIOS;
 
   @override

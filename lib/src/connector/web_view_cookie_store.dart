@@ -38,7 +38,7 @@ class WebViewCookieStore {
   }
 
   static Future<void> setCookie({required Uri url, required Cookie cookie}) async {
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       final stored = await _channel.invokeMethod<bool>('set_webview_cookie', <String, Object?>{
         'url': url.toString(),
         'name': cookie.name,
