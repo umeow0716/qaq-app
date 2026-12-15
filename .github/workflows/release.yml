@@ -340,6 +340,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Select Xcode with Icon Composer support
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
