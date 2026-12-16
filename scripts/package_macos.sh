@@ -37,11 +37,22 @@ for name in "${secrets[@]}"; do
   if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
 done
 
+create_dmg() {
+  local staging="$work/image"
+  mkdir -m 755 "$staging"
+  ditto "$app" "$staging/QAQ.app"
+  ln -s /Applications "$staging/Applications"
+  hdiutil create -volname QAQ -srcfolder "$staging" -format UDZO -ov "$1"
+  hdiutil verify "$1"
+}
+
 mkdir -p dist
+work="$(mktemp -d "$RUNNER_TEMP/qaq-macos.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 if [[ ${#missing[@]} -eq ${#secrets[@]} ]]; then
   echo "::warning::macOS signing secrets are unset. The ad hoc signed build will only be available as a workflow artifact."
   codesign --verify --deep --strict "$app"
-  ditto -c -k --keepParent "$app" "dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH-adhoc.zip"
+  create_dmg "dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH-adhoc.dmg"
   echo "artifact-name=macos-adhoc-$MACOS_ARCH" >> "$GITHUB_OUTPUT"
   exit 0
 elif [[ ${#missing[@]} -gt 0 ]]; then
@@ -49,7 +60,6 @@ elif [[ ${#missing[@]} -gt 0 ]]; then
   exit 1
 fi
 
-work="$(mktemp -d "$RUNNER_TEMP/qaq-macos-signing.XXXXXX")"
 keychain="$work/signing.keychain-db"
 cleanup() {
   security delete-keychain "$keychain" >/dev/null 2>&1 || true
@@ -109,12 +119,14 @@ done < <(find "$app/Contents" -depth \( \
 sign --entitlements "$work/Release.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 
-ditto -c -k --keepParent "$app" "$work/notary.zip"
-xcrun notarytool submit "$work/notary.zip" --wait \
+dmg="dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH.dmg"
+umask 022
+create_dmg "$dmg"
+codesign --force --sign "$identity" --keychain "$keychain" --timestamp "$dmg"
+codesign --verify --strict "$dmg"
+xcrun notarytool submit "$dmg" --wait \
   --key "$work/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER_ID"
-xcrun stapler staple "$app"
-xcrun stapler validate "$app"
-codesign --verify --deep --strict "$app"
+xcrun stapler staple "$dmg"
+xcrun stapler validate "$dmg"
 
-ditto -c -k --keepParent "$app" "dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH.zip"
 echo "artifact-name=release-macos-$MACOS_ARCH" >> "$GITHUB_OUTPUT"

@@ -406,7 +406,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.artifact-name }}
-          path: dist/*.zip
+          path: dist/*.dmg
           if-no-files-found: error
           retention-days: 14
 
