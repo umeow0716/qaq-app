@@ -322,7 +322,7 @@ jobs:
           retention-days: 14
 
   ios:
-    name: iOS unsigned release build
+    name: iOS App Store IPA
     needs: prepare
     runs-on: macos-15
 
@@ -345,18 +345,19 @@ jobs:
       - name: Generate code
         run: bash scripts/codegen.sh
 
-      - name: Build and verify iOS app with WidgetKit extension
-        run: |
-          flutter build ios --release --no-codesign --flavor real
-          test -x build/ios/iphoneos/Runner.app/PlugIns/CourseWidget.appex/CourseWidget
-          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app build/ios/qaq-ios-unsigned.zip
+      - name: Sign and verify App Store IPA
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_WIDGET_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROVISIONING_PROFILE_BASE64 }}
+        run: bash scripts/package_ios.sh
 
-      # Keep unsigned builds out of the public release assets.
-      - name: Upload unsigned iOS artifact
+      - name: Upload signed IPA to Actions
         uses: actions/upload-artifact@v7
         with:
-          name: ios-unsigned-${{ github.sha }}
-          path: build/ios/qaq-ios-unsigned.zip
+          name: ios-app-store-${{ github.sha }}
+          path: build/ios/ipa/*.ipa
           if-no-files-found: error
           retention-days: 14
 
@@ -426,7 +427,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [prepare, android, windows, linux, macos]
+    needs: [prepare, android, windows, linux, macos, ios]
     if: needs.prepare.outputs.publish-release == 'true'
     runs-on: ubuntu-latest
     permissions:
