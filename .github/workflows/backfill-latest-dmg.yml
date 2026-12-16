@@ -7,6 +7,10 @@ on:
         description: Expected latest release tag
         required: true
         type: string
+      replace_existing:
+        description: Replace an existing DMG and its checksum
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,6 +21,7 @@ jobs:
   backfill:
     runs-on: macos-26
     env:
+      REPLACE_EXISTING: ${{ inputs.replace_existing }}
       RELEASE_TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -32,7 +37,7 @@ jobs:
           [[ "$(gh release view --json tagName -q .tagName)" == "$RELEASE_TAG" ]]
           base="QAQ-$RELEASE_TAG-macos-universal"
           assets="$(gh release view "$RELEASE_TAG" --json assets -q '.assets[].name')"
-          if grep -Fxq "$base.dmg" <<< "$assets"; then
+          if [[ "$REPLACE_EXISTING" != true ]] && grep -Fxq "$base.dmg" <<< "$assets"; then
             echo "::error::DMG already exists"
             exit 1
           fi
@@ -40,6 +45,13 @@ jobs:
           hash="$(shasum -a 256 "$base.zip")"
           grep -Fx "$hash" SHA256SUMS.txt
           ditto -x -k "$base.zip" extracted
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install create-dmg
+        run: npm install --prefix "$RUNNER_TEMP/dmg-tools" --no-audit --no-fund create-dmg@8.1.0
 
       - name: Package and notarize DMG without re-signing QAQ.app
         env:
@@ -60,7 +72,12 @@ jobs:
           dmg="QAQ-$RELEASE_TAG-macos-universal.dmg"
           gh release download "$RELEASE_TAG" -p SHA256SUMS.txt
           cmp ../SHA256SUMS.txt SHA256SUMS.txt
+          awk -v name="$dmg" '$2 != name' ../SHA256SUMS.txt > SHA256SUMS.txt
           shasum -a 256 "$dmg" >> SHA256SUMS.txt
           LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt
-          gh release upload "$RELEASE_TAG" "$dmg"
+          if [[ "$REPLACE_EXISTING" == true ]]; then
+            gh release upload "$RELEASE_TAG" "$dmg" --clobber
+          else
+            gh release upload "$RELEASE_TAG" "$dmg"
+          fi
           gh release upload "$RELEASE_TAG" SHA256SUMS.txt --clobber
