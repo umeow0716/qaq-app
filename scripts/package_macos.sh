@@ -62,9 +62,15 @@ printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 -D > "$work/certificate.p12"
 printf '%s' "$MACOS_NOTARY_API_KEY_BASE64" | base64 -D > "$work/notary.p8"
 password="$(openssl rand -hex 24)"
 security create-keychain -p "$password" "$keychain"
+security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security import "$work/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+
+security list-keychains -d user
+security find-identity -v -p codesigning
+security find-identity -v -p codesigning "$keychain"
 
 identity="$(security find-identity -v -p codesigning "$keychain" |
   awk '/"Developer ID Application:/ { print $2; exit }')"
