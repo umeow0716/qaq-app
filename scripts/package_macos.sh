@@ -3,13 +3,14 @@ set -euo pipefail
 
 : "${RELEASE_TAG:?}" "${MACOS_ARCH:?}" "${GITHUB_OUTPUT:?}" "${RUNNER_TEMP:?}"
 case "$MACOS_ARCH" in
-  x86_64|arm64) ;;
+  universal) required_archs=(arm64 x86_64) ;;
+  x86_64|arm64) required_archs=("$MACOS_ARCH") ;;
   *) echo "Unsupported macOS architecture: $MACOS_ARCH" >&2; exit 1 ;;
 esac
 
 app="build/macos/Build/Products/Release-real/QAQ.app"
 executable="$app/Contents/MacOS/QAQ"
-if [[ ! -f "$executable" || "$(lipo -archs "$executable")" != "$MACOS_ARCH" ]]; then
+if [[ ! -f "$executable" ]] || ! lipo "$executable" -verify_arch "${required_archs[@]}"; then
   echo "Expected a $MACOS_ARCH release executable at $executable." >&2
   exit 1
 fi
@@ -20,7 +21,7 @@ if [[ ! -x "$widget/Contents/MacOS/CourseWidget" ]]; then
 fi
 while IFS= read -r -d '' binary; do
   if [[ "$(file -b "$binary")" == Mach-O* ]]; then
-    lipo "$binary" -verify_arch "$MACOS_ARCH"
+    lipo "$binary" -verify_arch "${required_archs[@]}"
   fi
 done < <(find "$app" -type f -print0)
 

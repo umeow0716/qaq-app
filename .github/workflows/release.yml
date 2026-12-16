@@ -362,19 +362,9 @@ jobs:
           retention-days: 14
 
   macos:
-    name: macOS ${{ matrix.arch }} release artifact
+    name: macOS Universal release artifact
     needs: prepare
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: macos-26-intel
-            excluded-arch: arm64
-          - arch: arm64
-            runner: macos-26
-            excluded-arch: x86_64
+    runs-on: macos-26
 
     steps:
       - name: Checkout
@@ -395,19 +385,14 @@ jobs:
       - name: Generate code
         run: bash scripts/codegen.sh
 
-      - name: Build macOS release
-        env:
-          EXCLUDED_ARCH: ${{ matrix.excluded-arch }}
-        run: |
-          set -euo pipefail
-          printf '\nEXCLUDED_ARCHS = %s\n' "$EXCLUDED_ARCH" >> macos/Runner/Configs/Release.xcconfig
-          flutter build macos --release --flavor real
+      - name: Build macOS universal release
+        run: flutter build macos --release --flavor real
 
       - name: Package macOS app
         id: package
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
-          MACOS_ARCH: ${{ matrix.arch }}
+          MACOS_ARCH: universal
           # Developer ID Application identity (.p12) and App Store Connect team API key (.p8).
           # With all five secrets unset, only an Actions artifact is uploaded.
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
