@@ -31,7 +31,7 @@ ditto -x -k "$1" "$work/unpacked"
 app="$work/unpacked/Payload/Runner.app"
 for bundle in "$app" "$app/PlugIns/CourseWidget.appex"; do
   codesign --verify --strict "$bundle"
-  codesign -d --entitlements :- "$bundle" > "$work/entitlements.plist"
+  codesign -d --entitlements - "$bundle" > "$work/entitlements.plist"
   [[ "$(plutil -extract get-task-allow raw "$work/entitlements.plist")" == false ]]
   /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$work/entitlements.plist" | grep -Fx group.dev.umeow.qaq
 done
