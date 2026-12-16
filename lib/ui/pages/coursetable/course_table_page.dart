@@ -31,7 +31,17 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sprintf/sprintf.dart';
 
 class CourseTablePage extends StatefulWidget {
-  const CourseTablePage({super.key, this.onCourseSelected, this.onBeforeSemesterChange});
+  const CourseTablePage({super.key, this.onCourseSelected, this.onBeforeSemesterChange}) : preview = null;
+
+  const CourseTablePage.preview({
+    super.key,
+    required CourseTableJson table,
+    required ValueChanged<CourseInfoJson> onSelected,
+  }) : preview = table,
+       onCourseSelected = onSelected,
+       onBeforeSemesterChange = null;
+
+  final CourseTableJson? preview;
 
   final ValueChanged<CourseInfoJson>? onCourseSelected;
   final Future<void> Function()? onBeforeSemesterChange;
@@ -63,6 +73,10 @@ class _CourseTablePageState extends State<CourseTablePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.preview case final table?) {
+      courseTableControl.set(table);
+      return;
+    }
     _studentIdControl.text = " ";
     Future.microtask(() => _loadLocalSettings());
   }
@@ -500,6 +514,9 @@ class _CourseTablePageState extends State<CourseTablePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.preview != null) {
+      return SingleChildScrollView(child: Column(children: [_buildDay(), _buildConnectedCourseTable()]));
+    }
     if (_isDesktop) return _buildDesktop(context);
 
     final semesterSetting = courseTableData?.courseSemester ?? SemesterJson();

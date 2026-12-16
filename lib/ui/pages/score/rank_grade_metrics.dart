@@ -25,8 +25,15 @@ class RankGradeMetrics extends StatelessWidget {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          GradeMetricsCell(name: R.current.rank, value: '${rankInfo.rank.toInt()} / ${rankInfo.total.toInt()}'),
-          GradeMetricsCell(name: R.current.percentage, value: '${rankInfo.percentage.toStringAsFixed(1)}%'),
+          Expanded(
+            child: GradeMetricsCell(
+              name: R.current.rank,
+              value: '${rankInfo.rank.toInt()} / ${rankInfo.total.toInt()}',
+            ),
+          ),
+          Expanded(
+            child: GradeMetricsCell(name: R.current.percentage, value: '${rankInfo.percentage.toStringAsFixed(1)}%'),
+          ),
         ],
       ),
     ],

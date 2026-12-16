@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qaq_app/src/config/app_colors.dart';
+import 'package:qaq_app/src/demo/demo_login.dart';
 import 'package:qaq_app/src/r.dart';
 import 'package:qaq_app/src/store/local_storage.dart';
 import 'package:qaq_app/src/task/ntut/ntut_task.dart';
 import 'package:qaq_app/src/task/task.dart';
 import 'package:qaq_app/ui/other/route_utils.dart';
+import 'package:qaq_app/ui/screen/demo_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -40,6 +42,19 @@ class _LoginScreenState extends State<LoginScreen> {
       final password = _passwordControl.text.toString();
       _passwordControl.clear();
 
+      final demo = DemoLogin.check(account, password);
+      if (demo != DemoLogin.regular) {
+        TextInput.finishAutofillContext(shouldSave: false);
+        if (demo == DemoLogin.rejected) {
+          setState(() => _passwordErrorMessage = R.current.accountPasswordError);
+          return;
+        }
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DemoScreen()));
+        if (mounted) _accountControl.clear();
+        return;
+      }
+
+      TextInput.finishAutofillContext();
       LocalStorage.instance.setAccount(account);
       LocalStorage.instance.setPassword(password);
 
@@ -138,7 +153,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           focusNode: _passwordFocus,
                           autofillHints: const [AutofillHints.password],
                           onEditingComplete: () {
-                            TextInput.finishAutofillContext();
                             if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
                               _loginPress(context);
                               return;
