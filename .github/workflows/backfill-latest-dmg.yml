@@ -1,0 +1,66 @@
+name: Backfill latest macOS DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Expected latest release tag
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: backfill-latest-dmg
+
+jobs:
+  backfill:
+    runs-on: macos-26
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify release and extract notarized app
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh release view --json tagName -q .tagName)" == "$RELEASE_TAG" ]]
+          base="QAQ-$RELEASE_TAG-macos-universal"
+          assets="$(gh release view "$RELEASE_TAG" --json assets -q '.assets[].name')"
+          if grep -Fxq "$base.dmg" <<< "$assets"; then
+            echo "::error::DMG already exists"
+            exit 1
+          fi
+          gh release download "$RELEASE_TAG" -p "$base.zip" -p SHA256SUMS.txt
+          hash="$(shasum -a 256 "$base.zip")"
+          grep -Fx "$hash" SHA256SUMS.txt
+          ditto -x -k "$base.zip" extracted
+
+      - name: Package and notarize DMG without re-signing QAQ.app
+        env:
+          MACOS_ARCH: universal
+          NOTARIZED_APP: extracted/QAQ.app
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_API_KEY_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: bash scripts/package_macos.sh
+
+      - name: Publish DMG and refresh checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          dmg="QAQ-$RELEASE_TAG-macos-universal.dmg"
+          gh release download "$RELEASE_TAG" -p SHA256SUMS.txt
+          cmp ../SHA256SUMS.txt SHA256SUMS.txt
+          shasum -a 256 "$dmg" >> SHA256SUMS.txt
+          LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" "$dmg"
+          gh release upload "$RELEASE_TAG" SHA256SUMS.txt --clobber
