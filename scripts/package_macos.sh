@@ -9,6 +9,12 @@ case "$MACOS_ARCH" in
 esac
 
 app="build/macos/Build/Products/Release-real/QAQ.app"
+if [[ -n "${NOTARIZED_APP:-}" ]]; then
+  app="$NOTARIZED_APP"
+  codesign --verify --deep --strict "$app"
+  xcrun stapler validate "$app"
+  spctl --assess --type execute "$app"
+fi
 executable="$app/Contents/MacOS/QAQ"
 if [[ ! -f "$executable" ]] || ! lipo "$executable" -verify_arch "${required_archs[@]}"; then
   echo "Expected a $MACOS_ARCH release executable at $executable." >&2
@@ -49,7 +55,7 @@ create_dmg() {
 mkdir -p dist
 work="$(mktemp -d "$RUNNER_TEMP/qaq-macos.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-if [[ ${#missing[@]} -eq ${#secrets[@]} ]]; then
+if [[ ${#missing[@]} -eq ${#secrets[@]} && -z "${NOTARIZED_APP:-}" ]]; then
   echo "::warning::macOS signing secrets are unset. The ad hoc signed build will only be available as a workflow artifact."
   codesign --verify --deep --strict "$app"
   create_dmg "dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH-adhoc.dmg"
@@ -93,31 +99,33 @@ sign() {
   codesign --force --sign "$identity" --keychain "$keychain" --timestamp --options runtime "$@"
 }
 
-# Developer ID builds use the signing team's macOS App Group for both targets.
-team="$(security find-identity -v -p codesigning "$keychain" |
-  awk -v identity="$identity" '$2 == identity {print $NF}' | tr -d '()"')"
-if [[ ! "$team" =~ ^[A-Z0-9]{10}$ ]]; then
-  echo 'Cannot determine the Developer ID team for the course widget.' >&2
-  exit 1
-fi
-for target in Runner/Release CourseWidget/CourseWidget; do
-  output="$work/${target##*/}.entitlements"
-  cp "macos/$target.entitlements" "$output"
-  /usr/libexec/PlistBuddy -c "Set :com.apple.security.application-groups:0 $team.dev.umeow.qaq.mac" "$output"
-done
-
-# Sign native code and nested bundles before sealing the outer application.
-while IFS= read -r -d '' item; do
-  if [[ "$item" == "$widget" ]]; then
-    sign --entitlements "$work/CourseWidget.entitlements" "$item"
-  elif [[ -d "$item" ]] || [[ "$(file -b "$item")" == Mach-O* ]]; then
-    sign --preserve-metadata=entitlements "$item"
+if [[ -z "${NOTARIZED_APP:-}" ]]; then
+  # Developer ID builds use the signing team's macOS App Group for both targets.
+  team="$(security find-identity -v -p codesigning "$keychain" |
+    awk -v identity="$identity" '$2 == identity {print $NF}' | tr -d '()"')"
+  if [[ ! "$team" =~ ^[A-Z0-9]{10}$ ]]; then
+    echo 'Cannot determine the Developer ID team for the course widget.' >&2
+    exit 1
   fi
-done < <(find "$app/Contents" -depth \( \
-  -type f -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' \) \
-  \) -print0)
-sign --entitlements "$work/Release.entitlements" "$app"
-codesign --verify --deep --strict "$app"
+  for target in Runner/Release CourseWidget/CourseWidget; do
+    output="$work/${target##*/}.entitlements"
+    cp "macos/$target.entitlements" "$output"
+    /usr/libexec/PlistBuddy -c "Set :com.apple.security.application-groups:0 $team.dev.umeow.qaq.mac" "$output"
+  done
+
+  # Sign native code and nested bundles before sealing the outer application.
+  while IFS= read -r -d '' item; do
+    if [[ "$item" == "$widget" ]]; then
+      sign --entitlements "$work/CourseWidget.entitlements" "$item"
+    elif [[ -d "$item" ]] || [[ "$(file -b "$item")" == Mach-O* ]]; then
+      sign --preserve-metadata=entitlements "$item"
+    fi
+  done < <(find "$app/Contents" -depth \( \
+    -type f -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' \) \
+    \) -print0)
+  sign --entitlements "$work/Release.entitlements" "$app"
+  codesign --verify --deep --strict "$app"
+fi
 
 dmg="dist/QAQ-$RELEASE_TAG-macos-$MACOS_ARCH.dmg"
 umask 022
