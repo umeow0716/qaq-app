@@ -7,6 +7,10 @@ on:
         description: Expected latest release tag
         required: true
         type: string
+      rebuild_utilities:
+        description: Rebuild the tagged macOS app with the Utilities category instead of using the ZIP
+        type: boolean
+        default: false
       replace_existing:
         description: Replace an existing DMG and its checksum
         type: boolean
@@ -29,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify release and extract notarized app
+      - name: Verify latest release
         shell: bash
         run: |
           set -euo pipefail
@@ -41,10 +45,54 @@ jobs:
             echo "::error::DMG already exists"
             exit 1
           fi
-          gh release download "$RELEASE_TAG" -p "$base.zip" -p SHA256SUMS.txt
+          gh release download "$RELEASE_TAG" -p SHA256SUMS.txt
+
+      - name: Extract notarized app
+        if: ${{ !inputs.rebuild_utilities }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="QAQ-$RELEASE_TAG-macos-universal"
+          gh release download "$RELEASE_TAG" -p "$base.zip"
           hash="$(shasum -a 256 "$base.zip")"
           grep -Fx "$hash" SHA256SUMS.txt
           ditto -x -k "$base.zip" extracted
+          echo "NOTARIZED_APP=extracted/QAQ.app" >> "$GITHUB_ENV"
+
+      - name: Checkout release source
+        if: inputs.rebuild_utilities
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+
+      - name: Select Xcode
+        if: inputs.rebuild_utilities
+        run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+
+      - uses: subosito/flutter-action@v2
+        if: inputs.rebuild_utilities
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+
+      - name: Build and verify Utilities app from release source
+        if: inputs.rebuild_utilities
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          plutil -insert LSApplicationCategoryType -string public.app-category.utilities macos/Runner/Info.plist
+          flutter pub get
+          bash scripts/codegen.sh
+          flutter build macos --release --flavor real
+          app=build/macos/Build/Products/Release-real/QAQ.app
+          plist="$app/Contents/Info.plist"
+          [[ "$(plutil -extract LSApplicationCategoryType raw "$plist")" == public.app-category.utilities ]]
+          [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "${RELEASE_TAG#v}" ]]
+          mkdir -p "../$(dirname "$app")"
+          mv "$app" "../$app"
 
       - uses: actions/setup-node@v4
         with:
@@ -53,10 +101,9 @@ jobs:
       - name: Install create-dmg
         run: npm install --prefix "$RUNNER_TEMP/dmg-tools" --no-audit --no-fund create-dmg@8.1.0
 
-      - name: Package and notarize DMG without re-signing QAQ.app
+      - name: Package and notarize DMG
         env:
           MACOS_ARCH: universal
-          NOTARIZED_APP: extracted/QAQ.app
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           MACOS_NOTARY_API_KEY_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_BASE64 }}
