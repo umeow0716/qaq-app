@@ -24,7 +24,10 @@ void main() {
     SharedPreferences.setMockInitialValues({'theme': 'light'});
     await provider.checkTheme();
     expect(provider.themeMode, ThemeMode.light);
-    for (final values in [<String, Object>{}, {'theme_mode': 'auto', 'theme': 'light'}]) {
+    for (final values in [
+      <String, Object>{},
+      {'theme_mode': 'auto', 'theme': 'light'},
+    ]) {
       SharedPreferences.setMockInitialValues(values);
       await provider.checkTheme();
       expect(provider.themeMode, ThemeMode.system);
