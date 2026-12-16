@@ -47,8 +47,8 @@ class GlobalProtectWebViewRuntime {
   }
 
   static Future<void> _enable() async {
-    if (!Platform.isAndroid && !Platform.isWindows && !Platform.isLinux) {
-      throw UnsupportedError('GlobalProtect WebView proxy supports Android, Windows and Linux.');
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
+      throw UnsupportedError('GlobalProtect WebView proxy supports Android, iOS 17+, Windows, Linux and macOS.');
     }
     final currentGeneration = generation;
     if (Platform.isWindows) {

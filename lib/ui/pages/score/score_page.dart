@@ -362,7 +362,7 @@ class _ScoreViewerPageState extends State<ScoreViewerPage> with TickerProviderSt
     super.dispose();
   }
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   Widget build(BuildContext context) {

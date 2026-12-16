@@ -11,22 +11,25 @@ import 'package:qaq_app/ui/pages/calendar/calendar_detail_dialog.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({super.key, this.controller});
+
+  final CalendarController? controller;
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
 }
 
 class _CalendarPageState extends State<CalendarPage> {
+  CalendarController get _controller => widget.controller ?? CalendarController.instance;
   NTUTCalendarJson? _selectedDesktopEvent;
   late final Future<void> _initialLoadFuture;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   void initState() {
     super.initState();
-    _initialLoadFuture = CalendarController.instance.findFirstEventsFromToday(showLoadingDialog: !_isDesktop);
+    _initialLoadFuture = _controller.findFirstEventsFromToday(showLoadingDialog: !_isDesktop);
   }
 
   Widget _buildEventList(BuildContext context, List<NTUTCalendarJson> selectedEvents) {
@@ -130,13 +133,28 @@ class _CalendarPageState extends State<CalendarPage> {
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
     future: _initialLoadFuture,
-    builder: (context, _) => _isDesktop ? _buildDesktop() : _buildMobile(),
+    builder: (context, _) => _isDesktop && (widget.controller == null || MediaQuery.sizeOf(context).width >= 768)
+        ? _buildDesktop()
+        : _buildMobile(),
   );
 
   Widget _buildMobile() => Scaffold(
-    appBar: AppBar(title: Text(R.current.calendar)),
+    appBar: widget.controller == null ? AppBar(title: Text(R.current.calendar)) : null,
     body: Obx(() {
-      final controller = CalendarController.instance;
+      final controller = _controller;
+      if (widget.controller != null) {
+        return ListView(
+          children: [
+            _buildTableCalendar(controller),
+            for (final event in controller.selectedEventsRx)
+              ListTile(
+                leading: const Icon(Icons.event_outlined),
+                title: Text(event.calTitle),
+                onTap: () => Get.dialog(CalendarDetailDialog(calendarDetail: event)),
+              ),
+          ],
+        );
+      }
       return Column(
         mainAxisSize: MainAxisSize.max,
         children: [
@@ -149,7 +167,7 @@ class _CalendarPageState extends State<CalendarPage> {
   );
 
   Widget _buildDesktop() {
-    final controller = CalendarController.instance;
+    final controller = _controller;
     final colorScheme = Theme.of(context).colorScheme;
 
     return Padding(
@@ -267,7 +285,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Widget _buildDesktopEventDetail(NTUTCalendarJson event) {
-    final locale = CalendarController.instance.currentCalendarLocaleString;
+    final locale = _controller.currentCalendarLocaleString;
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

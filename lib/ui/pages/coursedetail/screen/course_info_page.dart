@@ -32,7 +32,7 @@ class CourseInfoPage extends StatefulWidget {
 class _CourseInfoPageState extends State<CourseInfoPage> with AutomaticKeepAliveClientMixin {
   static const _cacheMaxAge = Duration(days: 7);
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   List<CourseStudent> _students = <CourseStudent>[];
   bool _isStudentLoading = true;

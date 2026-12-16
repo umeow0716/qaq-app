@@ -23,12 +23,12 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.6'
+          flutter-version: '3.50.3'
           cache: true
 
       - name: Get dependencies
@@ -55,16 +55,19 @@ jobs:
 
   ios:
     name: iOS beta no-codesign build
-    runs-on: macos-latest
+    runs-on: macos-26
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Select Xcode with Icon Composer support
+        run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.6'
+          flutter-version: '3.50.3'
           cache: true
 
       - name: Get dependencies
@@ -77,12 +80,12 @@ jobs:
         run: flutter build ios --release --no-codesign --flavor beta
 
       - name: Archive iOS app
-        run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app build/ios/tat-beta-ios.zip
+        run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app build/ios/qaq-beta-ios.zip
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v7
         with:
           name: ios-beta-${{ github.sha }}
-          path: build/ios/tat-beta-ios.zip
+          path: build/ios/qaq-beta-ios.zip
           if-no-files-found: error
           retention-days: 14

@@ -8,6 +8,7 @@ import 'package:qaq_app/src/connector/ntut_certificate_policy.dart';
 
 import '../http_client_adapter.dart';
 
+import 'apple_proxy_adapter.dart';
 import 'global_protect_connector.dart';
 import 'global_protect_debug.dart';
 import 'global_protect_http_client.dart';
@@ -15,6 +16,14 @@ import 'global_protect_idle.dart';
 import 'global_protect_models.dart';
 import 'global_protect_session_cache.dart';
 import 'global_protect_session_manager.dart';
+
+/// Android uses the virtual HttpClient directly. Apple and desktop platforms
+/// provide native HTTP adapters that connect through the local proxy.
+HttpClientAdapter Function(int)? vpnProxyAdapterFactory(String operatingSystem) => switch (operatingSystem) {
+  'ios' || 'macos' => AppleProxyAdapter.new,
+  'windows' || 'linux' => (port) => createDesktopProxyAdapter(port, linuxAllowTls12: true),
+  _ => null,
+};
 
 /// Process-local owner for the app's experimental GlobalProtect connection.
 ///
@@ -258,7 +267,8 @@ class GlobalProtectAppSession {
   }
 
   Future<HttpClientAdapter> ensureDioAdapter({required Future<int> Function() proxyPort}) async {
-    if (Platform.isWindows || Platform.isLinux) {
+    final createAdapter = vpnProxyAdapterFactory(Platform.operatingSystem);
+    if (createAdapter != null) {
       await ensureConnected();
       final generation = _runtimeGeneration;
       final port = await proxyPort();
@@ -267,8 +277,7 @@ class GlobalProtectAppSession {
       }
       if (_dioProxyPort != port || _dioAdapter == null) {
         _dioAdapter?.close(force: true);
-        // Mixed-version rustls ClientHello succeeds inside the ESP tunnel.
-        _dioAdapter = createDesktopProxyAdapter(port, linuxAllowTls12: true);
+        _dioAdapter = createAdapter(port);
         _dioProxyPort = port;
       }
       return _dioAdapter!;

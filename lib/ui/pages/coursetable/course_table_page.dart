@@ -31,7 +31,17 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sprintf/sprintf.dart';
 
 class CourseTablePage extends StatefulWidget {
-  const CourseTablePage({super.key, this.onCourseSelected, this.onBeforeSemesterChange});
+  const CourseTablePage({super.key, this.onCourseSelected, this.onBeforeSemesterChange}) : preview = null;
+
+  const CourseTablePage.preview({
+    super.key,
+    required CourseTableJson table,
+    required ValueChanged<CourseInfoJson> onSelected,
+  }) : preview = table,
+       onCourseSelected = onSelected,
+       onBeforeSemesterChange = null;
+
+  final CourseTableJson? preview;
 
   final ValueChanged<CourseInfoJson>? onCourseSelected;
   final Future<void> Function()? onBeforeSemesterChange;
@@ -63,6 +73,10 @@ class _CourseTablePageState extends State<CourseTablePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.preview case final table?) {
+      courseTableControl.set(table);
+      return;
+    }
     _studentIdControl.text = " ";
     Future.microtask(() => _loadLocalSettings());
   }
@@ -496,10 +510,13 @@ class _CourseTablePageState extends State<CourseTablePage> {
     });
   }
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   Widget build(BuildContext context) {
+    if (widget.preview != null) {
+      return SingleChildScrollView(child: Column(children: [_buildDay(), _buildConnectedCourseTable()]));
+    }
     if (_isDesktop) return _buildDesktop(context);
 
     final semesterSetting = courseTableData?.courseSemester ?? SemesterJson();
@@ -558,7 +575,8 @@ class _CourseTablePageState extends State<CourseTablePage> {
               PopupMenuItem(value: 0, child: Text(R.current.switchCourseTableLayout)),
               PopupMenuItem(value: 1, child: Text(R.current.searchCredit)),
               PopupMenuItem(value: 2, child: Text(R.current.loadFavorite)),
-              if (Platform.isAndroid) PopupMenuItem(value: 3, child: Text(R.current.setAsAndroidWeight)),
+              if (Platform.isAndroid || Platform.isIOS)
+                PopupMenuItem(value: 3, child: Text(R.current.setAsAndroidWeight)),
             ],
           ),
         ],
@@ -666,6 +684,12 @@ class _CourseTablePageState extends State<CourseTablePage> {
                           onPressed: _desktopRefreshing ? null : RouteUtils.toCourseTableSharePage,
                           icon: const Icon(Icons.share_outlined),
                         ),
+                      ),
+                    if (Platform.isMacOS)
+                      IconButton(
+                        tooltip: R.current.setAsAndroidWeight,
+                        onPressed: isLoading || _desktopRefreshing || courseTableData == null ? null : screenshot,
+                        icon: const Icon(Icons.widgets_outlined),
                       ),
                     Tooltip(
                       message: R.current.refresh,
@@ -1246,15 +1270,20 @@ class _CourseTablePageState extends State<CourseTablePage> {
     if (renderObject == null || boundaryObject is! RenderRepaintBoundary) return;
     final height = renderObject.semanticBounds.size.height - studentIdHeight - dayHeight;
     final boundary = boundaryObject;
-    final directory = await getApplicationSupportDirectory();
-    final path = directory.path;
+    if (Platform.isMacOS) {
+      try {
+        await _saveWidget(await boundary.toImage(pixelRatio: 2));
+      } catch (error, stack) {
+        Log.eWithStack(error, stack);
+        MyToast.show(R.current.settingCompleteWithError);
+      }
+      return;
+    }
 
     setState(() => courseHeight = height / courseTableControl.getSectionIntList.length);
 
     await Future.delayed(const Duration(milliseconds: 100));
     setState(() => isLoading = true);
-
-    Log.d(path);
 
     final image = await boundary.toImage(pixelRatio: 2);
 
@@ -1263,14 +1292,22 @@ class _CourseTablePageState extends State<CourseTablePage> {
       isLoading = false;
     });
 
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    await _saveWidget(image);
+  }
+
+  Future<void> _saveWidget(ui.Image image) async {
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png).whenComplete(image.dispose);
     if (byteData == null) return;
     final pngBytes = byteData.buffer.asUint8List();
-    final imgFile = File('$path/course_widget.png');
+    if (Platform.isAndroid) {
+      final directory = await getApplicationSupportDirectory();
+      await File('${directory.path}/course_widget.png').writeAsBytes(pngBytes);
+    }
 
-    await imgFile.writeAsBytes(pngBytes);
-
-    final result = await platform.invokeMethod('update_home_screen_weight');
+    final result = await platform.invokeMethod<bool>(
+      'update_home_screen_weight',
+      Platform.isIOS || Platform.isMacOS ? {'png': pngBytes, 'lessons': courseTableControl.widgetLessons()} : null,
+    );
 
     Log.d("complete $result");
 

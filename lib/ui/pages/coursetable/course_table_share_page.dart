@@ -24,7 +24,8 @@ import 'package:qaq_app/ui/other/msg_dialog.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 class CourseTableSharePage extends StatefulWidget {
-  const CourseTableSharePage({super.key});
+  const CourseTableSharePage({super.key, this.incoming});
+  final String? incoming;
 
   @override
   State<CourseTableSharePage> createState() => _CourseTableSharePageState();
@@ -45,7 +46,7 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
   bool _sharing = false;
   bool _importing = false;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   bool get _canScan => Platform.isAndroid || Platform.isIOS;
 
   @override
@@ -60,6 +61,11 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
     }
     _account = LocalStorage.instance.getAccount().trim();
     unawaited(_loadAllCourseTables());
+    if (widget.incoming case final value?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_importShareUrl(value, confirm: true));
+      });
+    }
   }
 
   Future<void> _loadAllCourseTables() async {
@@ -223,6 +229,14 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
                                 label: R.current.courseShareExportFile,
                                 onPressed: _exporting ? null : _exportFile,
                               ),
+                              if (Platform.isMacOS) ...[
+                                const SizedBox(height: 14),
+                                _wideButton(
+                                  icon: Icons.ios_share,
+                                  label: R.current.share,
+                                  onPressed: _sharing || _selectedSemesterKeys.isEmpty ? null : _shareFile,
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -481,11 +495,16 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
     try {
       final file = await openFile(
         acceptedTypeGroups: const <XTypeGroup>[
-          XTypeGroup(label: 'QAQ Schedule', extensions: <String>[CourseTableShareCodec.fileExtension]),
+          XTypeGroup(
+            label: 'QAQ Schedule',
+            extensions: <String>[CourseTableShareCodec.fileExtension],
+            uniformTypeIdentifiers: <String>['dev.umeow.qaq.schedule'],
+          ),
         ],
       );
       if (file == null) return;
 
+      if (await file.length() > 1024 * 1024) throw const FormatException('Schedule is too large');
       final value = (await file.readAsString()).trim();
       await _importShareUrl(value);
     } catch (_) {
@@ -493,7 +512,7 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
     }
   }
 
-  Future<void> _importShareUrl(String value) async {
+  Future<void> _importShareUrl(String value, {bool confirm = false}) async {
     if (_importing) return;
     setState(() => _importing = true);
     try {
@@ -507,6 +526,20 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
         return;
       }
 
+      if (confirm) {
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(R.current.courseShareImportFile),
+            content: SingleChildScrollView(child: Text(people.map((p) => '${p.name} (${p.studentId})').join('\n'))),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(R.current.cancel)),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(R.current.sure)),
+            ],
+          ),
+        );
+        if (!mounted || accepted != true || LocalStorage.instance.getAccount().trim() != account) return;
+      }
       await LocalStorage.instance.importCourseTableSharePeople(people);
       unawaited(CourseTableCloudSync.instance.pushLocalSnapshot());
       _showInfo(R.current.courseShareImportSuccess, type: DialogType.success);

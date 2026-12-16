@@ -15,6 +15,7 @@ import 'package:qaq_app/src/connector/ntut_connector.dart';
 import 'package:qaq_app/src/file/webview_blob_download.dart';
 import 'package:qaq_app/src/file/webview_download_filename.dart';
 import 'package:qaq_app/src/r.dart';
+import 'package:qaq_app/src/util/desktop_download_actions.dart';
 import 'package:qaq_app/ui/pages/webview/istudy_mooc_layout_fix.dart';
 import 'package:webview_all/webview_all.dart';
 // ignore: depend_on_referenced_packages
@@ -48,6 +49,9 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
   bool _allowNextLinuxPop = false;
   bool _linuxNativeWebViewDetachedForPop = false;
   var _downloadOverlaySequence = 0;
+  final _pendingDownloadPaths = <int, String>{};
+  final _completedDownloadPaths = <int, String>{};
+  bool _confirmingDownloadAction = false;
   var _blobDownloadSequence = 0;
   final Map<String, _LinuxBlobDownloadSession> _blobDownloads = <String, _LinuxBlobDownloadSession>{};
   Future<void> _blobDownloadMessageQueue = Future<void>.value();
@@ -126,9 +130,14 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(_createNavigationDelegate());
+    await controller.addJavaScriptChannel(
+      'QAQDownloadActions',
+      onMessageReceived: (message) => unawaited(_handleDownloadAction(message.message)),
+    );
     await _configureDesktopBlobDownloadChannel(controller);
     await _configureLinuxFileTransfer(controller);
     await _configureWindowsFileTransfer(controller);
+    await _configureMacOSFileTransfer(controller);
     await _configureWindowsWebResourceDebug(controller);
     _controller = controller;
     await setInitialCookies();
@@ -383,6 +392,57 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     await error.cancel();
   }
 
+  Future<void> _configureMacOSFileTransfer(WebViewController controller) async {
+    if (!Platform.isMacOS) return;
+
+    final downloads = <String, ({int overlayId, int total})>{};
+    await controller.setDownloadDelegate(
+      WebViewDownloadDelegate(
+        onDownloadRequest: (request) async {
+          final directory = await _desktopDownloadsDirectory();
+          final filename = sanitizeWebViewDownloadFilename(request.suggestedFilename ?? 'download');
+          final destination = await _nextAvailableDownloadFile(directory, filename);
+          if (mounted) {
+            final overlayId = ++_downloadOverlaySequence;
+            downloads[request.id] = (overlayId: overlayId, total: request.contentLength ?? -1);
+            await _showDownloadOverlayItem(
+              id: overlayId,
+              filename: path.basename(destination.path),
+              filePath: destination.path,
+            );
+          }
+          return WebViewDownloadDecision.saveToFile(destination.path);
+        },
+        onDownloadProgress: (progress) {
+          final download = downloads[progress.id];
+          if (!mounted || download == null) return;
+          final total = progress.totalBytes;
+          _updateDownloadOverlayProgress(
+            id: download.overlayId,
+            received: progress.bytesReceived,
+            total: total != null && total > 0 ? total : download.total,
+          );
+        },
+        onDownloadResult: (result) {
+          final download = downloads.remove(result.id);
+          if (!mounted || download == null) return;
+          final filePath = result.path;
+          unawaited(
+            _finishDownloadOverlayItem(
+              id: download.overlayId,
+              status: result.status == WebViewDownloadStatus.completed
+                  ? _DownloadOverlayStatus.completed
+                  : _DownloadOverlayStatus.failed,
+              filename: filePath == null ? null : path.basename(filePath),
+              filePath: filePath,
+              message: result.description,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _configureWindowsFileTransfer(WebViewController controller) async {
     if (!Platform.isWindows) return;
 
@@ -518,7 +578,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     File? destination;
 
     try {
-      final downloadsDirectory = await _linuxDownloadsDirectory();
+      final downloadsDirectory = await _desktopDownloadsDirectory();
       final sourceUri = Uri.parse(request.url);
       final filename = _linuxDownloadFilename(request, sourceUri, filenameHint: filenameHint);
       destination = await _nextAvailableDownloadFile(downloadsDirectory, filename);
@@ -662,7 +722,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     int? overlayId;
 
     try {
-      final downloadsDirectory = await _linuxDownloadsDirectory();
+      final downloadsDirectory = await _desktopDownloadsDirectory();
       final filename = _linuxDownloadFilename(request, sourceUri, filenameHint: filenameHint);
       final destination = await _nextAvailableDownloadFile(downloadsDirectory, filename);
       overlayId = ++_downloadOverlaySequence;
@@ -744,7 +804,57 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     }
   }
 
+  Future<void> _handleDownloadAction(String message) async {
+    if (!mounted || _confirmingDownloadAction) return;
+    final parts = message.split(':');
+    if (parts.length != 2) return;
+    final id = int.tryParse(parts[1]);
+    final filePath = _completedDownloadPaths[id];
+    if (filePath == null) return;
+    final action = switch (parts[0]) {
+      'preview' when Platform.isMacOS => DesktopDownloadAction.preview,
+      'share' when Platform.isMacOS => DesktopDownloadAction.share,
+      'reveal' => DesktopDownloadAction.reveal,
+      'open' => DesktopDownloadAction.open,
+      _ => null,
+    };
+    if (action == null) return;
+
+    // The page can call the JavaScript channel itself. Require a Flutter
+    // confirmation before allowing web content to invoke a desktop file handler.
+    setState(() => _confirmingDownloadAction = true);
+    try {
+      final label = switch (action) {
+        DesktopDownloadAction.open => R.current.openDownloadedFile,
+        DesktopDownloadAction.reveal => R.current.showDownloadInFolder,
+        DesktopDownloadAction.preview => R.current.quickLook,
+        DesktopDownloadAction.share => R.current.share,
+      };
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(label),
+          content: Text(path.basename(filePath)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(R.current.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(label)),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || _completedDownloadPaths[id] != filePath) return;
+      if (await performDesktopDownloadAction(filePath, action)) return;
+    } catch (error, stackTrace) {
+      GlobalProtectDebug.error('Desktop download action', error, stackTrace);
+    } finally {
+      if (mounted) setState(() => _confirmingDownloadAction = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(R.current.downloadActionFailed)));
+    }
+  }
+
   Future<void> _showDownloadOverlayItem({required int id, required String filename, required String filePath}) async {
+    _pendingDownloadPaths[id] = filePath;
     await _runDownloadOverlayScript(
       _downloadOverlayBootstrapScript() +
           _downloadOverlayCallScript(
@@ -787,22 +897,28 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     String? filename,
     String? filePath,
   }) async {
+    final pendingPath = _pendingDownloadPaths.remove(id);
+    final savedPath = filePath ?? pendingPath;
+    final canAct = status == _DownloadOverlayStatus.completed && savedPath != null && File(savedPath).existsSync();
+    if (canAct) _completedDownloadPaths[id] = savedPath;
     await _runDownloadOverlayScript(
-      _downloadOverlayCallScript(
-        method: 'finish',
-        payload: {
-          'id': id,
-          'percent': status == _DownloadOverlayStatus.completed ? 100 : null,
-          'status': status.name,
-          'statusText': switch (status) {
-            _DownloadOverlayStatus.completed => R.current.downloadComplete,
-            _DownloadOverlayStatus.failed => R.current.downloadError,
-          },
-          'message': ?message,
-          'filename': ?filename,
-          'path': ?filePath,
-        },
-      ),
+      _downloadOverlayBootstrapScript() +
+          _downloadOverlayCallScript(
+            method: 'finish',
+            payload: {
+              'id': id,
+              'percent': status == _DownloadOverlayStatus.completed ? 100 : null,
+              'status': status.name,
+              'statusText': switch (status) {
+                _DownloadOverlayStatus.completed => R.current.downloadComplete,
+                _DownloadOverlayStatus.failed => R.current.downloadError,
+              },
+              'message': ?message,
+              'filename': ?filename,
+              'path': ?savedPath,
+              'canAct': canAct,
+            },
+          ),
     );
   }
 
@@ -828,6 +944,10 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       'downloadComplete': R.current.downloadComplete,
       'downloadError': R.current.downloadError,
       'closeDownloadNotification': R.current.closeDownloadNotification,
+      if (Platform.isMacOS) 'preview': R.current.quickLook,
+      if (Platform.isMacOS) 'share': R.current.share,
+      'reveal': R.current.showDownloadInFolder,
+      'open': R.current.openDownloadedFile,
     });
     return '''
 (function () {
@@ -896,7 +1016,11 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
         justify-content: center;
       }
       #${rootId} .qaq-download-close:hover { color: #ffffff; background: rgba(148, 163, 184, 0.24); }
-      #${rootId} .qaq-download-file { margin-top: 10px; font-size: 14px; font-weight: 700; color: #ffffff; word-break: break-all; }
+      #${rootId} .qaq-download-file-row { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+      #${rootId} .qaq-download-file {
+        flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+        font-size: 15px; line-height: 1.4; font-weight: 700; color: #ffffff;
+      }
       #${rootId} .qaq-download-path {
         margin-top: 5px;
         color: #cbd5e1;
@@ -924,6 +1048,15 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       }
       #${rootId} .qaq-download-card[data-status="failed"] .qaq-download-bar { background: linear-gradient(90deg, #fb7185, #ef4444); }
       #${rootId} .qaq-download-card[data-status="completed"] .qaq-download-bar { background: linear-gradient(90deg, #34d399, #22c55e); }
+      #${rootId} .qaq-download-actions:not([hidden]) { display: flex; flex: none; align-items: center; gap: 6px; }
+      #${rootId} .qaq-download-action {
+        display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px;
+        color: #f8fafc; background: rgba(148, 163, 184, 0.18); cursor: pointer;
+      }
+      #${rootId} .qaq-download-action:hover { background: rgba(148, 163, 184, 0.32); }
+      #${rootId} .qaq-download-action[data-action="open"] { background: #1d4ed8; }
+      #${rootId} .qaq-download-action[data-action="open"]:hover { background: #2563eb; }
+      #${rootId} .qaq-download-action svg { width: 18px; height: 18px; }
       #${rootId} .qaq-download-percent { width: 46px; text-align: right; color: #e2e8f0; font-size: 12px; font-weight: 800; }
       @keyframes qaqDownloadSlideIn { from { transform: translate3d(16px, 8px, 0); opacity: 0; } to { transform: translate3d(0, 0, 0); opacity: 1; } }
     `;
@@ -961,7 +1094,32 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
           <div class="qaq-download-status">${labels.prepareDownload}</div>
           <button class="qaq-download-close" type="button" aria-label="${labels.closeDownloadNotification}">×</button>
         </div>
-        <div class="qaq-download-file"></div>
+        <div class="qaq-download-file-row">
+          <div class="qaq-download-file"></div>
+          <div class="qaq-download-actions" hidden>
+            ${labels.preview ? `
+            <button class="qaq-download-action" type="button" data-action="preview">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+            <button class="qaq-download-action" type="button" data-action="share">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 15V2m-5 5 5-5 5 5M8 10H4v11h16V10h-4"/>
+              </svg>
+            </button>` : ''}
+            <button class="qaq-download-action" type="button" data-action="reveal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M3 19V5h6l2 2h10v3M3 19l3-9h16l-3 9Z"/>
+              </svg>
+            </button>
+            <button class="qaq-download-action" type="button" data-action="open">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M13 5h6v6m0-6-8 8m7 0v6H5V6h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
         <div class="qaq-download-path"></div>
         <div class="qaq-download-message" hidden></div>
         <div class="qaq-download-progress-row">
@@ -971,6 +1129,16 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       </div>
     `;
     card.querySelector('.qaq-download-close').addEventListener('click', () => card.remove());
+    for (const button of card.querySelectorAll('.qaq-download-action')) {
+      const action = button.dataset.action;
+      button.title = labels[action];
+      button.setAttribute('aria-label', labels[action]);
+      button.addEventListener('click', (event) => {
+        if (event.isTrusted && card.dataset.status === 'completed') {
+          window.QAQDownloadActions?.postMessage(action + ':' + id);
+        }
+      });
+    }
     root.appendChild(card);
     return card;
   }
@@ -980,9 +1148,14 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     const status = text(data.status) || 'downloading';
     const statusText = text(data.statusText) || (status === 'completed' ? labels.downloadComplete : labels.downloading);
     card.dataset.status = status;
+    if (data.canAct != null) card.querySelector('.qaq-download-actions').hidden = !data.canAct;
     card.querySelector('.qaq-download-title').textContent = status === 'completed' ? labels.downloadComplete : status === 'failed' ? labels.downloadError : labels.downloading;
     card.querySelector('.qaq-download-status').textContent = statusText;
-    if (data.filename != null) card.querySelector('.qaq-download-file').textContent = text(data.filename);
+    if (data.filename != null) {
+      const filename = card.querySelector('.qaq-download-file');
+      filename.textContent = text(data.filename);
+      filename.title = filename.textContent;
+    }
     if (data.path != null) card.querySelector('.qaq-download-path').textContent = text(data.path);
 
     const message = card.querySelector('.qaq-download-message');
@@ -1011,7 +1184,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
 ''';
   }
 
-  Future<Directory> _linuxDownloadsDirectory() async {
+  Future<Directory> _desktopDownloadsDirectory() async {
     final desktopDownloadsDirectory = await getDownloadsDirectory();
     if (desktopDownloadsDirectory != null) {
       await desktopDownloadsDirectory.create(recursive: true);
@@ -1020,7 +1193,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
 
     final home = Platform.environment['HOME'];
     if (home == null || home.isEmpty) {
-      throw StateError('Unable to resolve HOME for Linux downloads.');
+      throw StateError('Unable to resolve the desktop Downloads folder.');
     }
     final fallback = Directory(path.join(home, 'Downloads'));
     await fallback.create(recursive: true);
@@ -1087,14 +1260,9 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       case IStudyAccessRoute.vpn:
         if (_vpnProxyEnabled) return NavigationDecision.navigate;
         try {
-          if (Platform.isWindows) {
-            GlobalProtectDebug.log('enabling Windows GP routing before allowing original iStudy navigation');
+          if (Platform.isWindows || Platform.isMacOS) {
+            // Resume the original navigation so SSO can retain its method and body.
             await _enableWebViewProxy();
-            // webview_all defers Windows network navigation policy at
-            // WebResourceRequested, so the original request (including POST
-            // body and request-specific headers) can continue unchanged once
-            // the loopback bridge starts routing iStudy through GlobalProtect.
-            GlobalProtectDebug.log('Windows GP routing active; allowing original iStudy navigation');
             return NavigationDecision.navigate;
           }
 
@@ -1125,6 +1293,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
   }
 
   void _onPageStarted(String url) {
+    _completedDownloadPaths.clear();
     if (kDebugMode) {
       debugPrint('[WebView] onPageStarted: $url');
     }
@@ -1252,6 +1421,8 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     if (snapshot.hasError) {
       Error.throwWithStackTrace(snapshot.error!, snapshot.stackTrace ?? StackTrace.current);
     }
+
+    if (Platform.isLinux && _confirmingDownloadAction) return const SizedBox.expand();
 
     if (Platform.isLinux && !_showNativeWebView) {
       return _buildLinuxNativeWebViewCover(

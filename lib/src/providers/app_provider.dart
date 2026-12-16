@@ -17,7 +17,6 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   AppProvider._() {
     WidgetsBinding.instance.addObserver(this);
-    checkTheme();
   }
 
   ThemeData _theme = _themeForBrightness(WidgetsBinding.instance.platformDispatcher.platformBrightness);

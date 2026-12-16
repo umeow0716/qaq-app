@@ -18,7 +18,7 @@ class QAQWebView extends StatelessWidget {
       return QAQWebViewMobile(initialUrl: initialUrl, title: title);
     }
 
-    if (Platform.isLinux || Platform.isWindows) {
+    if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
       return QAQWebViewDesktop(initialUrl: initialUrl, title: title, showAppBar: showAppBar, onClose: onDesktopClose);
     }
 

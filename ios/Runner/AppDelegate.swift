@@ -1,10 +1,28 @@
 import UIKit
+import QuickLook
 import Flutter
 import UserNotifications
-import WebKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, QLPreviewControllerDataSource {
+  private var previewItem: NSURL?
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewItem == nil ? 0 : 1 }
+
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    previewItem!
+  }
+
+  override func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                            completionHandler: @escaping () -> Void) {
+    if identifier == BackgroundDownloads.identifier {
+      BackgroundDownloads.shared.eventsFinished = completionHandler
+      _ = BackgroundDownloads.shared.session
+    } else {
+      super.application(application, handleEventsForBackgroundURLSession: identifier, completionHandler: completionHandler)
+    }
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -26,14 +44,41 @@ import WebKit
       name: "qaq/global",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
+    ScheduleInbox.channel = channel
+    BackgroundDownloads.shared.channel = channel
+    let network = AppleNetworkBridge()
     channel.setMethodCallHandler { call, result in
       switch call.method {
-      case "set_webview_cookie":
-        Self.setWebViewCookie(call, result: result)
+      case "take_schedule":
+        result(ScheduleInbox.takeNext())
+      case "get_feedback_device_info":
+        var info = utsname()
+        uname(&info)
+        let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        result(["model": model, "system": UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS",
+                "release": UIDevice.current.systemVersion])
+      case "preview_file":
+        guard let path = call.arguments as? String, let presenter = Self.topViewController(),
+              FileManager.default.fileExists(atPath: path) else { result(false); return }
+        let url = NSURL(fileURLWithPath: path)
+        guard QLPreviewController.canPreview(url) else { result(false); return }
+        self.previewItem = url
+        let preview = QLPreviewController()
+        preview.dataSource = self
+        presenter.present(preview, animated: true) { result(true) }
+      case "download":
+        result(BackgroundDownloads.shared.enqueue(call.arguments as? [String: String] ?? [:]))
+      case "begin_transfer", "end_transfer":
+        guard let id = call.arguments as? String else { result(false); return }
+        if call.method == "begin_transfer" { BackgroundDownloads.shared.begin(id) }
+        else { BackgroundDownloads.shared.end(id) }
+        result(true)
+      case "update_home_screen_weight":
+        result(ScheduleInbox.updateWidget(call.arguments))
       case "share_file":
         self.shareFile(call, result: result)
       default:
-        result(FlutterMethodNotImplemented)
+        network.handle(call, result: result)
       }
     }
   }
@@ -95,57 +140,43 @@ import WebKit
     }
     return current
   }
+}
 
-  private static func setWebViewCookie(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard
-      let arguments = call.arguments as? [String: Any],
-      let url = arguments["url"] as? String,
-      let name = arguments["name"] as? String,
-      let value = arguments["value"] as? String,
-      let path = arguments["path"] as? String
-    else {
-      result(
-        FlutterError(
-          code: "INVALID_COOKIE_ARGUMENTS",
-          message: "A cookie URL, name, value and path are required.",
-          details: nil
-        )
-      )
-      return
-    }
+final class SceneDelegate: FlutterSceneDelegate {
+  private var themeObserver: NSObjectProtocol?
 
-    var properties: [HTTPCookiePropertyKey: Any] = [
-      .originURL: url,
-      .name: name,
-      .value: value,
-      .path: path,
-    ]
+  deinit {
+    if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+  }
 
-    if let domain = arguments["domain"] as? String {
-      properties[.domain] = domain
-    }
-    if let expiresDate = arguments["expiresDate"] as? NSNumber {
-      properties[.expires] = Date(timeIntervalSince1970: expiresDate.doubleValue / 1000.0)
-    }
-    if let maxAge = arguments["maxAge"] as? NSNumber {
-      properties[.maximumAge] = maxAge.stringValue
-    }
-    if arguments["isSecure"] as? Bool == true {
-      properties[.secure] = "TRUE"
-    }
-    if arguments["isHttpOnly"] as? Bool == true {
-      properties[HTTPCookiePropertyKey("HttpOnly")] = "YES"
-    }
-
-    guard let cookie = HTTPCookie(properties: properties) else {
-      result(false)
-      return
-    }
-
-    WKWebsiteDataStore.default().httpCookieStore.setCookie(cookie) {
-      result(true)
+  private func applyTheme() {
+    guard let window else { return }
+    // SharedPreferences uses the flutter. prefix. Older installs only stored theme.
+    let defaults = UserDefaults.standard
+    let theme = defaults.string(forKey: "flutter.theme")
+    let mode = defaults.string(forKey: "flutter.theme_mode")
+    let manual = mode == "manual" || (mode == nil && theme != nil)
+    let style: UIUserInterfaceStyle = manual ? (theme == "light" ? .light : .dark) : .unspecified
+    if window.overrideUserInterfaceStyle != style {
+      window.overrideUserInterfaceStyle = style
     }
   }
 
-}
+  override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                      options connectionOptions: UIScene.ConnectionOptions) {
+    applyTheme()
+    super.scene(scene, willConnectTo: session, options: connectionOptions)
+    applyTheme()
+    if themeObserver == nil {
+      themeObserver = NotificationCenter.default.addObserver(
+        forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main
+      ) { [weak self] _ in self?.applyTheme() }
+    }
+    ScheduleInbox.receive(connectionOptions.urlContexts.map(\.url))
+  }
 
+  override func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    super.scene(scene, openURLContexts: contexts)
+    ScheduleInbox.receive(contexts.map(\.url))
+  }
+}

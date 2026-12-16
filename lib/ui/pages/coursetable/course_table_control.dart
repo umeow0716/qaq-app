@@ -125,6 +125,37 @@ class CourseTableControl {
     return intList;
   }
 
+  /// Consecutive periods in the same room form one item on compact widgets.
+  List<Map<String, Object>> widgetLessons() {
+    final lessons = <Map<String, Object>>[];
+    for (var day = 0; day < 7; day++) {
+      String? previous;
+      for (var section = 0; section < timeList.length; section++) {
+        final info = getCourseInfo(day, section)?.main;
+        if (info == null || info.course.name.trim().isEmpty) {
+          previous = null;
+          continue;
+        }
+        final room = info.getClassroomName();
+        final key = '${info.course.id}/${info.course.name}/$room';
+        final times = timeList[section].split(' - ');
+        if (previous == key) {
+          lessons.last['end'] = times.last;
+        } else {
+          lessons.add({
+            'day': day + 1,
+            'start': times.first,
+            'end': times.last,
+            'name': info.course.name,
+            'room': room,
+          });
+        }
+        previous = key;
+      }
+    }
+    return lessons;
+  }
+
   String getDayString(int day) {
     return dayStringList[day];
   }

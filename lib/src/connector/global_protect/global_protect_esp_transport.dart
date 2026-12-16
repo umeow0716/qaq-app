@@ -33,6 +33,7 @@ class GlobalProtectEspTransport implements GlobalProtectTransport {
   Timer? _dpdTimer;
   bool _closed = false;
   int _probeSequence = 0;
+  int _initialDatagrams = 0;
   DateTime _lastRx = DateTime.now();
   DateTime _lastProbeAt = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -85,7 +86,14 @@ class GlobalProtectEspTransport implements GlobalProtectTransport {
 
     try {
       await transport._sendInitialProbes();
-      await transport._established.future.timeout(timeout);
+      await transport._established.future.timeout(
+        timeout,
+        onTimeout: () => throw TimeoutException(
+          'GlobalProtect ESP setup timed out after ${transport._probeSequence} probes '
+          '(UDP replies: ${transport._initialDatagrams}, authenticated: 0).',
+          timeout,
+        ),
+      );
       transport._startDpd();
       return transport;
     } catch (_) {
@@ -138,6 +146,7 @@ class GlobalProtectEspTransport implements GlobalProtectTransport {
     if (_closed || event != RawSocketEvent.read) return;
     Datagram? datagram;
     while ((datagram = _socket.receive()) != null) {
+      if (!_established.isCompleted) _initialDatagrams++;
       final bytes = Uint8List.fromList(datagram!.data);
       final decoded = _codec.decode(bytes);
       if (decoded == null) {

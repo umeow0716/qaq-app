@@ -12,6 +12,8 @@ class AppLink {
     'https://docs.google.com/forms/d/e/1FAIpQLSfor78s8CDJNktaUefkwO40g0NDrkwrdxkqTokFERW0QP07eQ/viewform',
   );
 
-  static Uri feedbackFormUrl({required String deviceModel, required String androidRelease}) => feedbackFormBaseUrl
-      .replace(queryParameters: {'usp': 'pp_url', 'entry.931545544': '$deviceModel / Android $androidRelease'});
+  static Uri feedbackFormUrl({required String deviceModel, required String system, required String release}) =>
+      feedbackFormBaseUrl.replace(
+        queryParameters: {'usp': 'pp_url', 'entry.931545544': '$deviceModel / $system $release'},
+      );
 }

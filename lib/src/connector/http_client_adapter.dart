@@ -20,7 +20,7 @@ ClientSettings _linuxClientSettings({ProxySettings? proxySettings}) =>
 /// GlobalProtect control servers use TLS 1.2-only on Linux; other direct requests
 /// use TLS 1.3-only to avoid NTUT's resets of mixed-version ClientHello.
 HttpClientAdapter createPlatformHttpClientAdapter({bool linuxTls12Only = false}) {
-  if (Platform.isAndroid || Platform.isIOS) {
+  if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
     return NativeAdapter(
       createCupertinoConfiguration: () =>
           URLSessionConfiguration.defaultSessionConfiguration()..httpShouldSetCookies = false,

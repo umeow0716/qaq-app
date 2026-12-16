@@ -4,6 +4,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+import 'package:qaq_app/src/file/file_store.dart';
+import 'package:qaq_app/src/file/ios_transfers.dart';
+import 'package:qaq_app/src/util/file_action_util.dart';
+import 'package:webview_all/webview_all.dart' as wk;
 import 'package:qaq_app/src/connector/global_protect/global_protect_debug.dart';
 import 'package:qaq_app/src/connector/global_protect/global_protect_download_relay.dart';
 import 'package:qaq_app/src/connector/global_protect/global_protect_proxy.dart';
@@ -34,7 +39,12 @@ class QAQWebViewMobile extends StatefulWidget {
 }
 
 class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
-  late final WebViewController _controller;
+  // Android needs its DownloadListener. Apple platforms use WKDownload.
+  late final WebViewController _android;
+  wk.WebViewController? _webkit;
+
+  Future<void> _loadRequest(Uri url) => _webkit?.loadRequest(url) ?? _android.loadRequest(url);
+  Future<void> _loadHtml(String html) => _webkit?.loadHtmlString(html) ?? _android.loadHtmlString(html);
   late final Future<void> _initialLoadFuture;
   bool _vpnProxyEnabled = false;
   final Map<String, _AndroidBlobDownloadSession> _blobDownloads = <String, _AndroidBlobDownloadSession>{};
@@ -42,13 +52,11 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
   var _blobDownloadSequence = 0;
 
   final progress = ValueNotifier(0.0);
+  final _iosTransfers = <String, String>{};
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(_createNavigationDelegate());
     _initialLoadFuture = _prepareAndLoadInitialContent();
   }
 
@@ -62,21 +70,53 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
       if (token != null) unawaited(WebViewFileTransfer.abortBlobDownload(token));
     }
     _blobDownloads.clear();
+    if (_webkit case final controller?) unawaited(controller.setDownloadDelegate(null));
+    for (final id in _iosTransfers.keys) {
+      unawaited(IosTransfers.end(id));
+    }
+    _iosTransfers.clear();
     progress.dispose();
     super.dispose();
   }
 
   Future<void> _prepareAndLoadInitialContent() async {
-    await _configurePlatformFilePicker();
-    await _configureBlobDownloadChannel();
+    if (Platform.isIOS) {
+      final controller = _webkit = wk.WebViewController();
+      await controller.setJavaScriptMode(wk.JavaScriptMode.unrestricted);
+      await controller.setNavigationDelegate(
+        wk.NavigationDelegate(
+          onProgress: _onProgressChanged,
+          onNavigationRequest: (request) async {
+            final decision = await _onNavigationRequest(
+              NavigationRequest(url: request.url, isMainFrame: request.isMainFrame),
+            );
+            return decision == NavigationDecision.navigate
+                ? wk.NavigationDecision.navigate
+                : wk.NavigationDecision.prevent;
+          },
+          onPageStarted: _onPageStarted,
+          onPageFinished: (url) => unawaited(_onPageFinished(url)),
+        ),
+      );
+      if (!mounted) return;
+      await controller.setDownloadDelegate(_iosDownloads());
+    } else {
+      _android = WebViewController();
+      await _android.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await _android.setNavigationDelegate(_createNavigationDelegate());
+      await _configurePlatformFilePicker();
+      await _configureBlobDownloadChannel();
+    }
+    if (!mounted) return;
     final content = await _prepareInitialContent();
+    if (!mounted) return;
     final initialUrl = content.initialUrl;
     if (initialUrl != null) {
-      await _controller.loadRequest(initialUrl);
+      await _loadRequest(initialUrl);
       return;
     }
 
-    await _controller.loadHtmlString(content.initialData ?? '');
+    await _loadHtml(content.initialData ?? '');
   }
 
   Future<_InitialWebViewContent> _prepareInitialContent() async {
@@ -126,33 +166,25 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
   }
 
   void _onProgressChanged(int webViewProgress) {
+    if (!mounted) return;
     progress.value = webViewProgress / 100.0;
   }
 
   NavigationDelegate _createNavigationDelegate() {
-    if (Platform.isAndroid) {
-      return NavigationDelegate.fromPlatform(
-        QAQAndroidNavigationDelegate(
-          onDownloadStart: (url, userAgent, contentDisposition, mimeType, contentLength) {
-            unawaited(
-              _handleDownload(
-                url: url,
-                userAgent: userAgent,
-                contentDisposition: contentDisposition,
-                mimeType: mimeType,
-                contentLength: contentLength,
-              ),
-            );
-          },
-        ),
-        onProgress: _onProgressChanged,
-        onNavigationRequest: _onNavigationRequest,
-        onPageStarted: _onPageStarted,
-        onPageFinished: (url) => unawaited(_onPageFinished(url)),
-      );
-    }
-
-    return NavigationDelegate(
+    return NavigationDelegate.fromPlatform(
+      QAQAndroidNavigationDelegate(
+        onDownloadStart: (url, userAgent, contentDisposition, mimeType, contentLength) {
+          unawaited(
+            _handleDownload(
+              url: url,
+              userAgent: userAgent,
+              contentDisposition: contentDisposition,
+              mimeType: mimeType,
+              contentLength: contentLength,
+            ),
+          );
+        },
+      ),
       onProgress: _onProgressChanged,
       onNavigationRequest: _onNavigationRequest,
       onPageStarted: _onPageStarted,
@@ -160,9 +192,55 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
     );
   }
 
+  wk.WebViewDownloadDelegate _iosDownloads() => wk.WebViewDownloadDelegate(
+    onDownloadRequest: (request) async {
+      if (!mounted) return const wk.WebViewDownloadDecision.cancel();
+      final name = sanitizeWebViewDownloadFilename(request.suggestedFilename ?? 'download');
+      final directory = await FileStore.getDownloadDir('Web');
+      if (!mounted) return const wk.WebViewDownloadDecision.cancel();
+      await IosTransfers.begin(request.id, name);
+      if (!mounted) {
+        await IosTransfers.end(request.id);
+        return const wk.WebViewDownloadDecision.cancel();
+      }
+      _iosTransfers[request.id] = name;
+      return wk.WebViewDownloadDecision.saveToFile(IosTransfers.reserve(request.id, directory, name));
+    },
+    onDownloadProgress: (event) {
+      final name = _iosTransfers[event.id];
+      if (name != null) IosTransfers.update(event.id, name, event.bytesReceived, event.totalBytes ?? -1);
+    },
+    onDownloadResult: (result) {
+      _iosTransfers.remove(result.id);
+      unawaited(IosTransfers.end(result.id));
+      if (!mounted) return;
+      final file = result.path;
+      if (result.status == wk.WebViewDownloadStatus.completed && file != null) {
+        unawaited(IosTransfers.notify(file));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${path.basename(file)} ${R.current.downloadComplete}'),
+            action: SnackBarAction(
+              label: R.current.share,
+              onPressed: () async {
+                try {
+                  await FileActionUtil.shareFile(file);
+                } catch (_) {
+                  MyToast.show(R.current.downloadActionFailed);
+                }
+              },
+            ),
+          ),
+        );
+      } else if (result.status == wk.WebViewDownloadStatus.failed) {
+        MyToast.show(R.current.downloadError);
+      }
+    },
+  );
+
   Future<void> _configurePlatformFilePicker() async {
     if (!Platform.isAndroid) return;
-    final platformController = _controller.platform;
+    final platformController = _android.platform;
     if (platformController is! AndroidWebViewController) return;
 
     await platformController.setOnShowFileSelector(
@@ -177,7 +255,7 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
 
   Future<void> _configureBlobDownloadChannel() async {
     if (!Platform.isAndroid) return;
-    await _controller.addJavaScriptChannel(
+    await _android.addJavaScriptChannel(
       webViewBlobDownloadJavaScriptChannel,
       onMessageReceived: (message) {
         _blobDownloadMessageQueue = _blobDownloadMessageQueue.then((_) async {
@@ -208,7 +286,7 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
     );
 
     try {
-      await _controller.runJavaScript(buildWebViewBlobDownloadScript(requestId: requestId, blobUrl: url));
+      await _android.runJavaScript(buildWebViewBlobDownloadScript(requestId: requestId, blobUrl: url));
       GlobalProtectDebug.log('Android WebView blob download requested id=$requestId');
     } catch (error, stackTrace) {
       _blobDownloads.remove(requestId);
@@ -317,7 +395,7 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
 
     try {
       final cookieHeader = await WebViewCookieStore.cookieHeaderFor(sourceUri);
-      final referer = await _controller.currentUrl();
+      final referer = await _android.currentUrl();
       var requestUri = sourceUri;
       var keepAlive = false;
 
@@ -376,21 +454,22 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
       case IStudyAccessRoute.direct:
         return NavigationDecision.navigate;
       case IStudyAccessRoute.blocked:
-        await _controller.loadHtmlString(IStudyAccessGuard.blockedHtml);
+        await _loadHtml(IStudyAccessGuard.blockedHtml);
         return NavigationDecision.prevent;
       case IStudyAccessRoute.vpn:
         if (_vpnProxyEnabled) return NavigationDecision.navigate;
         try {
           GlobalProtectDebug.log('enabling GP proxy before retrying iStudy redirect');
           await _enableWebViewProxy();
-          // webview_flutter exposes the redirect URL but not the complete native
+          if (!mounted) return NavigationDecision.prevent;
+          // The navigation delegate exposes the redirect URL but not the complete native
           // request object. iStudy SSO redirects are expected to be GET requests,
           // so retry the same URL after ProxyOverride is active.
           GlobalProtectDebug.log('GP proxy active; retrying iStudy navigation');
-          await _controller.loadRequest(uri);
+          await _loadRequest(uri);
         } catch (error, stackTrace) {
           GlobalProtectDebug.error('redirect WebView GP setup', error, stackTrace);
-          await _controller.loadHtmlString(IStudyAccessGuard.vpnFailedHtml(error));
+          await _loadHtml(IStudyAccessGuard.vpnFailedHtml(error));
         }
         return NavigationDecision.prevent;
     }
@@ -399,6 +478,10 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
   Future<void> _enableWebViewProxy() async {
     if (_vpnProxyEnabled && GlobalProtectProxyBridge.instance.isRunning) return;
     await GlobalProtectWebViewRuntime.enable();
+    if (!mounted) {
+      await _clearWebViewProxy();
+      return;
+    }
     _vpnProxyEnabled = true;
   }
 
@@ -415,7 +498,7 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
 
   Future<void> _installDownloadFilenameCapture() async {
     try {
-      await _controller.runJavaScript(buildWebViewDownloadFilenameCaptureScript());
+      await _android.runJavaScript(buildWebViewDownloadFilenameCaptureScript());
     } catch (error, stackTrace) {
       GlobalProtectDebug.error('WebView download filename capture install', error, stackTrace);
     }
@@ -423,7 +506,7 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
 
   Future<String?> _downloadFilenameHint(String url) async {
     try {
-      final result = await _controller.runJavaScriptReturningResult(buildWebViewDownloadFilenameLookupScript(url));
+      final result = await _android.runJavaScriptReturningResult(buildWebViewDownloadFilenameLookupScript(url));
       final hint = parseWebViewDownloadFilenameLookupResult(result);
       return hint == null ? null : sanitizeWebViewDownloadFilename(hint);
     } catch (error, stackTrace) {
@@ -436,14 +519,14 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
     if (!isIStudyMoocPhpUrl(url)) return;
 
     try {
-      await _controller.runJavaScript(iStudyMoocLayoutFixScript);
+      await (_webkit?.runJavaScript(iStudyMoocLayoutFixScript) ?? _android.runJavaScript(iStudyMoocLayoutFixScript));
     } catch (error, stackTrace) {
       GlobalProtectDebug.error('iStudy MOOC layout fix install', error, stackTrace);
     }
   }
 
   Future<void> _onPageFinished(String url) async {
-    await _installDownloadFilenameCapture();
+    if (Platform.isAndroid) await _installDownloadFilenameCapture();
     await _installIStudyMoocLayoutFix(url);
     if (!kDebugMode) return;
 
@@ -452,20 +535,12 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
     final uri = Uri.tryParse(url);
     final cookieLabels = uri == null ? const <String>[] : await WebViewCookieStore.debugLabels(uri);
     debugPrint('[WebView] cookies: $cookieLabels');
-
-    final title = await _controller.getTitle();
-    debugPrint('[WebView] title: $title');
-
-    final bodyText = await _controller.runJavaScriptReturningResult(
-      "document.body?.innerText?.substring(0, 500) ?? ''",
-    );
-    debugPrint('[WebView] body: $bodyText');
   }
 
   Widget _buildButtonBar() => WebViewButtonBar(
-    onBackPressed: () => _controller.goBack(),
-    onForwardPressed: () => _controller.goForward(),
-    onRefreshPressed: () => _controller.reload(),
+    onBackPressed: () => _webkit?.goBack() ?? _android.goBack(),
+    onForwardPressed: () => _webkit?.goForward() ?? _android.goForward(),
+    onRefreshPressed: () => _webkit?.reload() ?? _android.reload(),
   );
 
   Widget _buildProgressBar() => ValueListenableBuilder<double>(
@@ -491,7 +566,9 @@ class _QAQWebViewMobileState extends State<QAQWebViewMobile> {
                 if (snapshot.connectionState != ConnectionState.done) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                return WebViewWidget(controller: _controller);
+                if (snapshot.hasError) return Center(child: Text(R.current.alertError));
+                if (_webkit case final controller?) return wk.WebViewWidget(controller: controller);
+                return WebViewWidget(controller: _android);
               },
             ),
           ),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bot_toast/bot_toast.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:qaq_app/debug/log/log.dart';
 import 'package:qaq_app/generated/l10n.dart';
 import 'package:qaq_app/src/config/app_config.dart';
+import 'package:qaq_app/src/file/ios_transfers.dart';
 import 'package:qaq_app/src/config/app_themes.dart';
 import 'package:qaq_app/src/providers/app_provider.dart';
 import 'package:qaq_app/src/providers/category_provider.dart';
@@ -20,8 +23,15 @@ import 'package:qaq_app/ui/screen/main_screen.dart';
 typedef _FutureVoidCallBack = Future<void> Function();
 
 Future<void> runQAQApp() async {
-  final appDocDir = (await getApplicationDocumentsDirectory()).path;
-  final CookieJar cookieJar = PersistCookieJar(storage: FileStorage('$appDocDir/.cookies'));
+  final documents = await getApplicationDocumentsDirectory();
+  final privateRoot = Platform.isIOS ? await getApplicationSupportDirectory() : documents;
+  final cookies = Directory('${privateRoot.path}/.cookies');
+  if (Platform.isIOS) {
+    // Only downloads belong in the Files-visible Documents container.
+    final legacy = Directory('${documents.path}/.cookies');
+    if (await legacy.exists() && !await cookies.exists()) await legacy.rename(cookies.path);
+  }
+  final CookieJar cookieJar = PersistCookieJar(storage: FileStorage(cookies.path));
 
   const webViewPage = WebViewPage.instance;
 
@@ -31,13 +41,15 @@ Future<void> runQAQApp() async {
 
   await LocalStorage.instance.init(cookieJar: cookieJar);
   await LanguageUtil.init();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  final appProvider = AppProvider.instance;
+  await appProvider.checkTheme();
+  if (!Platform.isIOS) await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   WidgetsBinding.instance.addObserver(_QAQLifeCycleEventHandler(detachedCallBack: handleAppDetached));
 
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppProvider()),
+        ChangeNotifierProvider.value(value: appProvider),
         ChangeNotifierProvider(create: (_) => CategoryProvider()),
       ],
       child: const _QAQApp(),
@@ -68,7 +80,7 @@ class _QAQApp extends StatelessWidget {
         ],
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: BotToastInit().call(context, child),
+          child: TransferProgress(child: BotToastInit().call(context, child)),
         ),
         navigatorObservers: [BotToastNavigatorObserver()],
         supportedLocales: S.delegate.supportedLocales,

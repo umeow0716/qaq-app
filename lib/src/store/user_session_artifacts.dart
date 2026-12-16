@@ -16,11 +16,11 @@ class UserSessionArtifacts {
       await courseWidget.delete();
     }
 
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       try {
-        await _platform.invokeMethod<void>('update_home_screen_weight');
+        await _platform.invokeMethod<bool>('update_home_screen_weight');
       } on MissingPluginException {
-        // Tests or unsupported runtimes may not register the Android channel.
+        // Tests or unsupported runtimes may not register the widget channel.
       }
     }
   }

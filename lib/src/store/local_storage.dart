@@ -39,7 +39,9 @@ class LocalStorage {
   static const courseNotice = "CourseNotice";
   static const appCheckUpdate = "AppCheckUpdate";
   static const _ntutPasswordStorageKey = 'ntut_password_v1';
-  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  );
 
   late final cacheManager = DefaultCacheManager();
 

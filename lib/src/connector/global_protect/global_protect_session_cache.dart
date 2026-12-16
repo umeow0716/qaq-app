@@ -61,7 +61,9 @@ class GlobalProtectSessionCache {
   static final GlobalProtectSessionCache instance = GlobalProtectSessionCache._();
 
   static const _cacheKey = 'global_protect_session_v1';
-  static const FlutterSecureStorage _storage = FlutterSecureStorage();
+  static const FlutterSecureStorage _storage = FlutterSecureStorage(
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  );
   int _generation = 0;
 
   Future<GlobalProtectCachedSession?> readForAccount(String account) async {
