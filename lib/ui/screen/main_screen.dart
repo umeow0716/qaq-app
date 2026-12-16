@@ -30,6 +30,10 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  final _desktopKey = GlobalKey<DesktopMainScreenState>();
+  static _MainScreenState? _channelOwner;
+  bool get _apple => Platform.isIOS || Platform.isMacOS;
+
   final _pageController = PageController();
   int _currentIndex = 0;
   int _closeAppCount = 0;
@@ -38,7 +42,8 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    if (Platform.isIOS) {
+    if (_apple) {
+      _channelOwner = this;
       IosTransfers.channel.setMethodCallHandler((call) async {
         if (call.method == 'scheduleAvailable') await _drainSchedules();
         if (call.method == 'progress') {
@@ -62,6 +67,7 @@ class _MainScreenState extends State<MainScreen> {
         if (value == null || !mounted) break;
         if (value == 'qaq://course-table/view') {
           Navigator.of(context).popUntil((route) => route.isFirst);
+          _desktopKey.currentState?.showSchedule();
           if (_pageController.hasClients) _onTap(0);
         } else {
           await Navigator.of(
@@ -76,7 +82,10 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   void dispose() {
-    if (Platform.isIOS) IosTransfers.channel.setMethodCallHandler(null);
+    if (_channelOwner == this) {
+      _channelOwner = null;
+      IosTransfers.channel.setMethodCallHandler(null);
+    }
     _pageController.dispose();
     super.dispose();
   }
@@ -119,7 +128,7 @@ class _MainScreenState extends State<MainScreen> {
       _pageList.add(const ScoreViewerPage());
       _pageList.add(OtherPage(_pageController));
     });
-    if (Platform.isIOS) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_drainSchedules()));
+    if (_apple) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_drainSchedules()));
   }
 
   Future<TaskStatus> checkIfLogin() {
@@ -141,10 +150,9 @@ class _MainScreenState extends State<MainScreen> {
             body: const Center(child: CircularProgressIndicator()),
           );
         }
-        return const DesktopMainScreen();
+        return DesktopMainScreen(key: _desktopKey);
       }
 
-      final wide = Platform.isIOS && MediaQuery.sizeOf(context).width >= 768;
       return PopScope<void>(
         canPop: _closeAppCount > 0,
         onPopInvokedWithResult: (didPop, result) {
@@ -165,27 +173,8 @@ class _MainScreenState extends State<MainScreen> {
         },
         child: Scaffold(
           backgroundColor: Theme.of(context).colorScheme.surface,
-          body: wide
-              ? Row(
-                  children: [
-                    SafeArea(
-                      right: false,
-                      child: NavigationRail(
-                        selectedIndex: _currentIndex,
-                        labelType: NavigationRailLabelType.all,
-                        onDestinationSelected: _onTap,
-                        destinations: [
-                          for (final item in _destinations)
-                            NavigationRailDestination(icon: item.icon, label: Text(item.label!)),
-                        ],
-                      ),
-                    ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: _buildPageView()),
-                  ],
-                )
-              : _buildPageView(),
-          bottomNavigationBar: wide ? null : _buildBottomNavigationBar(),
+          body: _buildPageView(),
+          bottomNavigationBar: _buildBottomNavigationBar(),
         ),
       );
     },

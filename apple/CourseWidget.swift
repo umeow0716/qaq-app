@@ -96,9 +96,15 @@ struct Agenda: View {
 
 @main
 struct CourseWidget: Widget {
+  private var families: [WidgetFamily] {
+    var result: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+    if #available(macOS 14, iOS 17, *) { result.append(.systemExtraLarge) }
+    return result
+  }
+
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: CourseSnapshot.kind, provider: CourseProvider()) { entry in
-      Group {
+      let content = Group {
         if !entry.lessons.isEmpty {
           Agenda(entry: entry)
         } else if let image = entry.image {
@@ -108,12 +114,16 @@ struct CourseWidget: Widget {
           Label("請在 QAQ 課表選單選擇「設為小工具課表」", systemImage: "calendar").padding()
         }
       }
-      .containerBackground(.background, for: .widget)
       .widgetURL(URL(string: "qaq://course-table/view"))
+      if #available(macOS 14, iOS 17, *) {
+        content.containerBackground(.background, for: .widget)
+      } else {
+        content
+      }
     }
     .configurationDisplayName("QAQ 課表")
-    .description("顯示在 QAQ 選取的課表。")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+    .supportedFamilies(families)
     .contentMarginsDisabled()
+    .description("顯示在 QAQ 選取的課表。")
   }
 }

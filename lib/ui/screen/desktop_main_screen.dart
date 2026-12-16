@@ -17,6 +17,7 @@ import 'package:qaq_app/src/store/local_storage.dart';
 import 'package:qaq_app/src/task/ntut/ntut_task.dart';
 import 'package:qaq_app/src/task/task_flow.dart';
 import 'package:qaq_app/src/update/app_update_checker.dart';
+import 'package:qaq_app/src/util/feedback_form_util.dart';
 import 'package:qaq_app/src/util/language_util.dart';
 import 'package:qaq_app/ui/desktop/desktop_download_panel.dart';
 import 'package:qaq_app/ui/other/my_toast.dart';
@@ -35,10 +36,10 @@ class DesktopMainScreen extends StatefulWidget {
   const DesktopMainScreen({super.key});
 
   @override
-  State<DesktopMainScreen> createState() => _DesktopMainScreenState();
+  State<DesktopMainScreen> createState() => DesktopMainScreenState();
 }
 
-class _DesktopMainScreenState extends State<DesktopMainScreen> with SingleTickerProviderStateMixin {
+class DesktopMainScreenState extends State<DesktopMainScreen> with SingleTickerProviderStateMixin {
   static const double _workspaceTabHeight = 44.0;
   static const double _profileTop = 24.0;
   static const double _profileAvatarSize = 52.0;
@@ -167,6 +168,12 @@ class _DesktopMainScreenState extends State<DesktopMainScreen> with SingleTicker
     TaskFlow.resetLoginStatus();
     await LocalStorage.instance.logout();
     await RouteUtils.toLoginScreen();
+  }
+
+  void showSchedule() {
+    _closeFocusWebView();
+    _selectWorkspace(0);
+    if (_selectedCourse != null) unawaited(_closeCourseInspector());
   }
 
   void _selectWorkspace(int index) {
@@ -747,6 +754,17 @@ class _DesktopMainScreenState extends State<DesktopMainScreen> with SingleTicker
                 active: false,
                 tooltip: R.current.logout,
                 onTap: () => unawaited(_logout()),
+              ),
+            if (Platform.isMacOS)
+              IconButton(
+                tooltip: R.current.feedbackForm,
+                onPressed: () async {
+                  final url = await FeedbackFormUtil.buildUrl();
+                  await launchUrl(url, mode: LaunchMode.externalApplication);
+                },
+                constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.feedback_outlined),
               ),
             IconButton(
               tooltip: R.current.PrivacyPolicy,

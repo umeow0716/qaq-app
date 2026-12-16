@@ -6,12 +6,21 @@ import 'package:path/path.dart' as path;
 import 'package:qaq_app/src/config/app_config.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-enum DesktopDownloadAction { reveal, open }
+enum DesktopDownloadAction { reveal, open, preview, share }
 
 Future<bool> performDesktopDownloadAction(String filePath, DesktopDownloadAction action) async {
   if (!path.isAbsolute(filePath) ||
       await FileSystemEntity.type(filePath, followLinks: false) != FileSystemEntityType.file) {
     return false;
+  }
+
+  if (action == DesktopDownloadAction.preview || action == DesktopDownloadAction.share) {
+    if (!Platform.isMacOS) return false;
+    const channel = MethodChannel(AppConfig.methodChannelName);
+    return await (action == DesktopDownloadAction.preview
+            ? channel.invokeMethod<bool>('preview_file', filePath)
+            : channel.invokeMethod<bool>('share_file', {'path': filePath})) ??
+        false;
   }
 
   final uri = Uri.file(filePath, windows: Platform.isWindows);

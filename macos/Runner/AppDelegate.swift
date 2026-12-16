@@ -5,6 +5,12 @@ import FlutterMacOS
 class AppDelegate: FlutterAppDelegate {
   private var appearanceObservation: NSKeyValueObservation?
 
+  override func application(_ application: NSApplication, open urls: [URL]) {
+    ScheduleInbox.receive(urls)
+    application.activate(ignoringOtherApps: true)
+    mainFlutterWindow?.makeKeyAndOrderFront(nil)
+  }
+
   override func applicationDidFinishLaunching(_ notification: Notification) {
     super.applicationDidFinishLaunching(notification)
     // Tahoe renders the layered app icon itself. Use flat Dock variants on older macOS.

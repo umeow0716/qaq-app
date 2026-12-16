@@ -16,7 +16,7 @@ class UserSessionArtifacts {
       await courseWidget.delete();
     }
 
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       try {
         await _platform.invokeMethod<bool>('update_home_screen_weight');
       } on MissingPluginException {

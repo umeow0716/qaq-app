@@ -86,7 +86,17 @@ Icon Composer artwork in `macos/Runner/QAQ.icon`. For device builds, sign
 `Runner` and `CourseWidget` with the same team and enable the App Group
 `group.dev.umeow.qaq` for both targets.
 
-Choose **Set as home screen widget** from the course table menu. Small and
+On macOS, use the widget button in the timetable toolbar. Open a
+`.qaqschedule` file in Finder or follow a QAQ schedule link to review an import.
+Use the share button on a schedule or completed download to open the system
+share menu. Select a completed item in the download panel and press Space for
+Quick Look. The feedback button opens a form with the Mac model and OS version.
+
+The macOS app and widget use `group.dev.umeow.qaq.mac` for local builds.
+Developer ID packaging signs both with `<TeamID>.dev.umeow.qaq.mac`.
+Set the timetable again when switching between those builds.
+
+On iOS, choose **Set as home screen widget** from the course table menu. Small and
 medium widgets show upcoming classes from the selected week. Large and
 extra-large widgets show the full timetable. Tap to open QAQ. Repeat the menu
 action after schedule changes. Signing out clears the snapshot.

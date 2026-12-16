@@ -1,8 +1,11 @@
+#if os(iOS)
 import Flutter
-import UIKit
+#else
+import FlutterMacOS
+#endif
+import WidgetKit
 
-// A scene may receive a document before Flutter's first frame or before login.
-final class SceneDelegate: FlutterSceneDelegate {
+enum ScheduleInbox {
   private static var pending: [String] = []
   static var channel: FlutterMethodChannel?
 
@@ -10,20 +13,8 @@ final class SceneDelegate: FlutterSceneDelegate {
     pending.isEmpty ? nil : pending.removeFirst()
   }
 
-  override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-                      options connectionOptions: UIScene.ConnectionOptions) {
-    super.scene(scene, willConnectTo: session, options: connectionOptions)
-    receive(connectionOptions.urlContexts)
-  }
-
-  override func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-    super.scene(scene, openURLContexts: contexts)
-    receive(contexts)
-  }
-
-  private func receive(_ contexts: Set<UIOpenURLContext>) {
-    for context in contexts {
-      let url = context.url
+  static func receive(_ urls: [URL]) {
+    for url in urls {
       if url.isFileURL && url.pathExtension.lowercased() == "qaqschedule" {
         DispatchQueue.global(qos: .userInitiated).async {
           let scoped = url.startAccessingSecurityScopedResource()
@@ -49,5 +40,30 @@ final class SceneDelegate: FlutterSceneDelegate {
     guard pending.count < 8 else { return }
     pending.append(value)
     channel?.invokeMethod("scheduleAvailable", arguments: nil)
+  }
+
+  static func updateWidget(_ arguments: Any?) -> Bool {
+    guard let url = CourseSnapshot.url, let archive = CourseSnapshot.archive else {
+      return false
+    }
+    do {
+      if let args = arguments as? [String: Any],
+         let png = args["png"] as? FlutterStandardTypedData, let lessons = args["lessons"] as? [[String: Any]] {
+        let data = try PropertyListSerialization.data(
+          fromPropertyList: ["png": png.data, "lessons": lessons], format: .binary, options: 0)
+        try data.write(to: archive, options: .atomic)
+      } else if arguments == nil {
+        if FileManager.default.fileExists(atPath: archive.path) {
+          try FileManager.default.removeItem(at: archive)
+        }
+      } else {
+        return false
+      }
+      if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+      WidgetCenter.shared.reloadTimelines(ofKind: CourseSnapshot.kind)
+      return true
+    } catch {
+      return false
+    }
   }
 }

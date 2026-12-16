@@ -36,8 +36,8 @@ class FileActionUtil {
   static Future<void> shareFile(String filePath, {String? mimeType}) async {
     final file = File(filePath);
     if (!await file.exists()) throw FileSystemException('File does not exist', filePath);
-    if (!Platform.isAndroid && !Platform.isIOS) {
-      throw UnsupportedError('System file sharing is only supported on Android and iOS.');
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) {
+      throw UnsupportedError('System file sharing is unavailable on this platform.');
     }
 
     final shared = await _platform.invokeMethod<bool>('share_file', <String, Object?>{

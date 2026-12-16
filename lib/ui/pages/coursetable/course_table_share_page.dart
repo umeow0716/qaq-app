@@ -229,6 +229,14 @@ class _CourseTableSharePageState extends State<CourseTableSharePage> {
                                 label: R.current.courseShareExportFile,
                                 onPressed: _exporting ? null : _exportFile,
                               ),
+                              if (Platform.isMacOS) ...[
+                                const SizedBox(height: 14),
+                                _wideButton(
+                                  icon: Icons.ios_share,
+                                  label: R.current.share,
+                                  onPressed: _sharing || _selectedSemesterKeys.isEmpty ? null : _shareFile,
+                                ),
+                              ],
                             ],
                           ),
                         ),

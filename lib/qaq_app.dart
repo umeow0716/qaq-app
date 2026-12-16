@@ -41,13 +41,15 @@ Future<void> runQAQApp() async {
 
   await LocalStorage.instance.init(cookieJar: cookieJar);
   await LanguageUtil.init();
+  final appProvider = AppProvider.instance;
+  await appProvider.checkTheme();
   if (!Platform.isIOS) await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   WidgetsBinding.instance.addObserver(_QAQLifeCycleEventHandler(detachedCallBack: handleAppDetached));
 
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppProvider()),
+        ChangeNotifierProvider.value(value: appProvider),
         ChangeNotifierProvider(create: (_) => CategoryProvider()),
       ],
       child: const _QAQApp(),

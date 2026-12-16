@@ -13,6 +13,7 @@
   "restart": "重試",
   "calendar": "行事曆",
   "alertError": "發生錯誤",
+  "quickLook": "快速查看",
   "showDownloadInFolder": "在資料夾中顯示",
   "openDownloadedFile": "開啟檔案",
   "downloadActionFailed": "無法開啟下載的檔案。",

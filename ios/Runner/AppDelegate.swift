@@ -2,7 +2,6 @@ import UIKit
 import QuickLook
 import Flutter
 import UserNotifications
-import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, QLPreviewControllerDataSource {
@@ -45,13 +44,13 @@ import WidgetKit
       name: "qaq/global",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
-    SceneDelegate.channel = channel
+    ScheduleInbox.channel = channel
     BackgroundDownloads.shared.channel = channel
     let network = AppleNetworkBridge()
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "take_schedule":
-        result(SceneDelegate.takeNext())
+        result(ScheduleInbox.takeNext())
       case "get_feedback_device_info":
         var info = utsname()
         uname(&info)
@@ -75,30 +74,7 @@ import WidgetKit
         else { BackgroundDownloads.shared.end(id) }
         result(true)
       case "update_home_screen_weight":
-        guard let url = CourseSnapshot.url, let archive = CourseSnapshot.archive else {
-          result(false)
-          return
-        }
-        do {
-          if let args = call.arguments as? [String: Any],
-             let png = args["png"] as? FlutterStandardTypedData, let lessons = args["lessons"] as? [[String: Any]] {
-            let data = try PropertyListSerialization.data(
-              fromPropertyList: ["png": png.data, "lessons": lessons], format: .binary, options: 0)
-            try data.write(to: archive, options: .atomic)
-          } else if call.arguments == nil {
-            if FileManager.default.fileExists(atPath: archive.path) {
-              try FileManager.default.removeItem(at: archive)
-            }
-          } else {
-            result(false)
-            return
-          }
-          if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-          WidgetCenter.shared.reloadTimelines(ofKind: CourseSnapshot.kind)
-          result(true)
-        } catch {
-          result(false)
-        }
+        result(ScheduleInbox.updateWidget(call.arguments))
       case "share_file":
         self.shareFile(call, result: result)
       default:
@@ -163,5 +139,44 @@ import WidgetKit
       return tab.selectedViewController ?? tab
     }
     return current
+  }
+}
+
+final class SceneDelegate: FlutterSceneDelegate {
+  private var themeObserver: NSObjectProtocol?
+
+  deinit {
+    if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+  }
+
+  private func applyTheme() {
+    guard let window else { return }
+    // SharedPreferences uses the flutter. prefix. Older installs only stored theme.
+    let defaults = UserDefaults.standard
+    let theme = defaults.string(forKey: "flutter.theme")
+    let mode = defaults.string(forKey: "flutter.theme_mode")
+    let manual = mode == "manual" || (mode == nil && theme != nil)
+    let style: UIUserInterfaceStyle = manual ? (theme == "light" ? .light : .dark) : .unspecified
+    if window.overrideUserInterfaceStyle != style {
+      window.overrideUserInterfaceStyle = style
+    }
+  }
+
+  override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                      options connectionOptions: UIScene.ConnectionOptions) {
+    applyTheme()
+    super.scene(scene, willConnectTo: session, options: connectionOptions)
+    applyTheme()
+    if themeObserver == nil {
+      themeObserver = NotificationCenter.default.addObserver(
+        forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main
+      ) { [weak self] _ in self?.applyTheme() }
+    }
+    ScheduleInbox.receive(connectionOptions.urlContexts.map(\.url))
+  }
+
+  override func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    super.scene(scene, openURLContexts: contexts)
+    ScheduleInbox.receive(contexts.map(\.url))
   }
 }

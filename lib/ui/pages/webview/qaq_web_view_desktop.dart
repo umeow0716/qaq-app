@@ -812,6 +812,8 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     final filePath = _completedDownloadPaths[id];
     if (filePath == null) return;
     final action = switch (parts[0]) {
+      'preview' when Platform.isMacOS => DesktopDownloadAction.preview,
+      'share' when Platform.isMacOS => DesktopDownloadAction.share,
       'reveal' => DesktopDownloadAction.reveal,
       'open' => DesktopDownloadAction.open,
       _ => null,
@@ -822,9 +824,12 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     // confirmation before allowing web content to invoke a desktop file handler.
     setState(() => _confirmingDownloadAction = true);
     try {
-      final label = action == DesktopDownloadAction.open
-          ? R.current.openDownloadedFile
-          : R.current.showDownloadInFolder;
+      final label = switch (action) {
+        DesktopDownloadAction.open => R.current.openDownloadedFile,
+        DesktopDownloadAction.reveal => R.current.showDownloadInFolder,
+        DesktopDownloadAction.preview => R.current.quickLook,
+        DesktopDownloadAction.share => R.current.share,
+      };
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -939,6 +944,8 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
       'downloadComplete': R.current.downloadComplete,
       'downloadError': R.current.downloadError,
       'closeDownloadNotification': R.current.closeDownloadNotification,
+      if (Platform.isMacOS) 'preview': R.current.quickLook,
+      if (Platform.isMacOS) 'share': R.current.share,
       'reveal': R.current.showDownloadInFolder,
       'open': R.current.openDownloadedFile,
     });
@@ -1090,6 +1097,17 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
         <div class="qaq-download-file-row">
           <div class="qaq-download-file"></div>
           <div class="qaq-download-actions" hidden>
+            ${labels.preview ? `
+            <button class="qaq-download-action" type="button" data-action="preview">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+            <button class="qaq-download-action" type="button" data-action="share">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 15V2m-5 5 5-5 5 5M8 10H4v11h16V10h-4"/>
+              </svg>
+            </button>` : ''}
             <button class="qaq-download-action" type="button" data-action="reveal">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M3 19V5h6l2 2h10v3M3 19l3-9h16l-3 9Z"/>

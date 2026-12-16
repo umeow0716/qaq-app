@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qaq_app/src/file/desktop_download_manager.dart';
 import 'package:qaq_app/src/r.dart';
 import 'package:qaq_app/src/util/desktop_download_actions.dart';
@@ -117,7 +118,7 @@ class _DownloadItemTile extends StatelessWidget {
       status = FileUtils.formatBytes(item.receivedBytes, 2);
     }
 
-    return Padding(
+    final tile = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,6 +154,20 @@ class _DownloadItemTile extends StatelessWidget {
               ),
               if (completed && savedPath != null && File(savedPath).existsSync()) ...[
                 const SizedBox(width: 4),
+                if (Platform.isMacOS) ...[
+                  IconButton(
+                    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                    tooltip: R.current.quickLook,
+                    onPressed: () => _act(context, savedPath, DesktopDownloadAction.preview),
+                    icon: const Icon(Icons.visibility_outlined, size: 19),
+                  ),
+                  IconButton(
+                    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                    tooltip: R.current.share,
+                    onPressed: () => _act(context, savedPath, DesktopDownloadAction.share),
+                    icon: const Icon(Icons.ios_share, size: 19),
+                  ),
+                ],
                 IconButton(
                   constraints: const BoxConstraints.tightFor(width: 36, height: 36),
                   tooltip: R.current.showDownloadInFolder,
@@ -179,6 +194,27 @@ class _DownloadItemTile extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (!Platform.isMacOS || !completed || savedPath == null) return tile;
+    return Focus(
+      onKeyEvent: (node, event) {
+        if (!node.hasPrimaryFocus || event.logicalKey != LogicalKeyboardKey.space) return KeyEventResult.ignored;
+        if (event is KeyDownEvent) _act(context, savedPath, DesktopDownloadAction.preview);
+        return KeyEventResult.handled;
+      },
+      child: Builder(
+        builder: (context) {
+          final focus = Focus.of(context);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: focus.requestFocus,
+            child: ColoredBox(
+              color: focus.hasPrimaryFocus ? colorScheme.secondaryContainer : Colors.transparent,
+              child: tile,
+            ),
+          );
+        },
       ),
     );
   }

@@ -13,6 +13,7 @@
   "restart": "Retry",
   "calendar": "Calendar",
   "alertError": "An error occurred",
+  "quickLook": "Quick Look",
   "showDownloadInFolder": "Show in folder",
   "openDownloadedFile": "Open file",
   "downloadActionFailed": "Could not open the downloaded file.",
