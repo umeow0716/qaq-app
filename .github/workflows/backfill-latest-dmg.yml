@@ -41,6 +41,13 @@ jobs:
           grep -Fx "$hash" SHA256SUMS.txt
           ditto -x -k "$base.zip" extracted
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install create-dmg
+        run: npm install --prefix "$RUNNER_TEMP/dmg-tools" --no-audit --no-fund create-dmg@8.1.0
+
       - name: Package and notarize DMG without re-signing QAQ.app
         env:
           MACOS_ARCH: universal

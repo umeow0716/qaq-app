@@ -44,11 +44,17 @@ for name in "${secrets[@]}"; do
 done
 
 create_dmg() {
-  local staging="$work/image"
-  mkdir -m 755 "$staging"
-  ditto "$app" "$staging/QAQ.app"
-  ln -s /Applications "$staging/Applications"
-  hdiutil create -volname QAQ -srcfolder "$staging" -format UDZO -ov "$1"
+  local output="$work/image"
+  mkdir "$output"
+  # Use create-dmg's Finder layout. The release path signs the finished image below.
+  "$RUNNER_TEMP/dmg-tools/node_modules/.bin/create-dmg" "$app" "$output" \
+    --dmg-title=QAQ --no-version-in-filename --no-code-sign
+  local images=("$output"/*.dmg)
+  [[ ${#images[@]} -eq 1 && -f "${images[0]}" ]] || {
+    echo "Expected exactly one DMG in $output" >&2
+    return 1
+  }
+  mv "${images[0]}" "$1"
   hdiutil verify "$1"
 }
 

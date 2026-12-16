@@ -388,6 +388,13 @@ jobs:
       - name: Build macOS universal release
         run: flutter build macos --release --flavor real
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install create-dmg
+        run: npm install --prefix "$RUNNER_TEMP/dmg-tools" --no-audit --no-fund create-dmg@8.1.0
+
       - name: Package macOS app
         id: package
         env:
