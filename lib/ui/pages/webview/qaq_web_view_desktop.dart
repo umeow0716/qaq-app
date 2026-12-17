@@ -453,6 +453,7 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
     }
 
     await platformController.setDownloadsEnabled(true);
+    await platformController.setDownloadUiVisible(false);
     platformController.setOnDownloadStart((request) {
       unawaited(_trackWindowsDownload(request));
     });
