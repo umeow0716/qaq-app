@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' as picker;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qaq_app/src/connector/network.dart';
@@ -394,6 +395,19 @@ class _QAQWebViewDesktopState extends State<QAQWebViewDesktop> {
 
   Future<void> _configureMacOSFileTransfer(WebViewController controller) async {
     if (!Platform.isMacOS) return;
+
+    await controller.setFileSelector((params) async {
+      if (!mounted) return const [];
+      final multiple = params.mode == WebViewFileSelectorMode.openMultiple;
+      if (params.allowsDirectories == true) {
+        if (multiple) return (await picker.getDirectoryPaths()).whereType<String>().toList();
+        final directory = await picker.getDirectoryPath();
+        return directory == null ? const [] : [directory];
+      }
+      if (multiple) return (await picker.openFiles()).map((file) => file.path).toList();
+      final file = await picker.openFile();
+      return file == null ? const [] : [file.path];
+    });
 
     final downloads = <String, ({int overlayId, int total})>{};
     await controller.setDownloadDelegate(
