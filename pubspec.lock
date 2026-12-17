@@ -1712,7 +1712,7 @@ packages:
     description:
       path: webview_all
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1721,7 +1721,7 @@ packages:
     description:
       path: webview_all_android
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1730,7 +1730,7 @@ packages:
     description:
       path: webview_all_linux
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1739,7 +1739,7 @@ packages:
     description:
       path: webview_all_ohos
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1748,7 +1748,7 @@ packages:
     description:
       path: webview_all_web
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1757,7 +1757,7 @@ packages:
     description:
       path: webview_all_windows
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1766,7 +1766,7 @@ packages:
     description:
       path: webview_all_wkwebview
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
@@ -1807,7 +1807,7 @@ packages:
     description:
       path: webview_platform_interface
       ref: HEAD
-      resolved-ref: f7250efb6ea5f58b211e529ff80be5fb1580779b
+      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
