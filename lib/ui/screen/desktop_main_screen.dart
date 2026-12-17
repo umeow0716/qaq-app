@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qaq_app/src/config/app_link.dart';
@@ -29,6 +30,7 @@ import 'package:qaq_app/ui/pages/coursetable/course_table_page.dart';
 import 'package:qaq_app/ui/pages/emptyclassroom/empty_classroom_page.dart';
 import 'package:qaq_app/ui/pages/score/score_page.dart';
 import 'package:qaq_app/ui/pages/webview/qaq_web_view.dart';
+import 'package:qaq_app/ui/pages/webview/upload_debug_page.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -668,6 +670,30 @@ class DesktopMainScreenState extends State<DesktopMainScreen> with SingleTickerP
   Widget _buildPortalShortcutRail() {
     final colorScheme = Theme.of(context).colorScheme;
 
+    Widget shortcutButton(String label, VoidCallback onPressed) => Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: SizedBox(
+        width: double.infinity,
+        height: 46,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            backgroundColor: colorScheme.surfaceContainerLow.withValues(alpha: 0.72),
+            side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.75)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          ),
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+    );
+
     return Align(
       alignment: Alignment.topCenter,
       child: SingleChildScrollView(
@@ -675,29 +701,13 @@ class DesktopMainScreenState extends State<DesktopMainScreen> with SingleTickerP
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final shortcut in desktopPortalShortcuts)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: OutlinedButton(
-                    onPressed: () => unawaited(_openPortalShortcut(shortcut)),
-                    style: OutlinedButton.styleFrom(
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
-                      backgroundColor: colorScheme.surfaceContainerLow.withValues(alpha: 0.72),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.75)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                    ),
-                    child: Text(
-                      shortcut.label(english: _isEnglish),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
+              shortcutButton(shortcut.label(english: _isEnglish), () => unawaited(_openPortalShortcut(shortcut))),
+            if (kDebugMode)
+              for (final page in UploadDebugPage.values)
+                shortcutButton(page.title, () async {
+                  final uri = await page.buildUrl();
+                  if (mounted) await _openCourseSystemLink(uri, page.title);
+                }),
           ],
         ),
       ),

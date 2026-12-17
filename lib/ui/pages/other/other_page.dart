@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,13 +12,13 @@ import 'package:qaq_app/src/file/file_store.dart';
 import 'package:qaq_app/src/r.dart';
 import 'package:qaq_app/src/store/local_storage.dart';
 import 'package:qaq_app/src/util/language_util.dart';
-import 'package:qaq_app/src/util/feedback_form_util.dart';
 import 'package:qaq_app/src/task/ntut/ntut_task.dart';
 import 'package:qaq_app/src/task/task_flow.dart';
 import 'package:qaq_app/ui/other/msg_dialog.dart';
 import 'package:qaq_app/ui/other/my_toast.dart';
 import 'package:qaq_app/ui/other/route_utils.dart';
 import 'package:qaq_app/ui/pages/webview/qaq_web_view.dart';
+import 'package:qaq_app/ui/pages/webview/upload_debug_page.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:get/get.dart';
@@ -96,13 +95,13 @@ class _OtherPageState extends State<OtherPage> {
       {
         "icon": EvaIcons.uploadOutline,
         "color": Colors.deepPurpleAccent,
-        "title": R.current.feedbackUploadTest,
+        "title": UploadDebugPage.feedback.title,
         "onPress": OnListViewPress.feedbackUploadTest,
       },
       {
         "icon": EvaIcons.fileAddOutline,
         "color": Colors.indigoAccent,
-        "title": R.current.localUploadHtmlTest,
+        "title": UploadDebugPage.local.title,
         "onPress": OnListViewPress.localUploadHtmlTest,
       },
     ],
@@ -294,72 +293,17 @@ class _OtherPageState extends State<OtherPage> {
         RouteUtils.toSettingPage(widget.pageController);
         break;
       case OnListViewPress.feedbackUploadTest:
-        final link = await FeedbackFormUtil.buildUrl();
-        await Get.to(() => QAQWebView(initialUrl: link, title: R.current.feedbackUploadTest));
+        final link = await UploadDebugPage.feedback.buildUrl();
+        await Get.to(() => QAQWebView(initialUrl: link, title: UploadDebugPage.feedback.title));
         break;
       case OnListViewPress.localUploadHtmlTest:
-        final link = await _writeLocalUploadDebugHtml();
-        await Get.to(() => QAQWebView(initialUrl: link, title: R.current.localUploadHtmlTest));
+        final link = await UploadDebugPage.local.buildUrl();
+        await Get.to(() => QAQWebView(initialUrl: link, title: UploadDebugPage.local.title));
         break;
       case OnListViewPress.installDesktopApp:
         await launchUrl(AppLink.websiteUrl, mode: LaunchMode.externalApplication);
         break;
     }
-  }
-
-  Future<Uri> _writeLocalUploadDebugHtml() async {
-    final directory = await Directory.systemTemp.createTemp('qaq_upload_debug_');
-    final file = File('${directory.path}/index.html');
-    await file.writeAsString(_localUploadDebugHtml);
-    return file.uri;
-  }
-
-  String get _localUploadDebugHtml {
-    const htmlEscape = HtmlEscape();
-    final htmlLanguage = LanguageUtil.getLangIndex() == LangEnum.en ? 'en' : 'zh-Hant';
-    final noFileSelected = jsonEncode(R.current.noFileSelected);
-    return '''<!doctype html>
-<html lang="$htmlLanguage">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${htmlEscape.convert(R.current.localUploadDebugHeading)}</title>
-  <style>
-    body { font-family: system-ui, sans-serif; padding: 24px; line-height: 1.5; }
-    label { display: block; margin: 18px 0 8px; font-weight: 700; }
-    input { display: block; margin: 8px 0 16px; }
-    pre { white-space: pre-wrap; padding: 12px; border: 1px solid #bbb; border-radius: 8px; }
-    .hint { color: #555; }
-  </style>
-</head>
-<body>
-  <h1>${htmlEscape.convert(R.current.localUploadDebugHeading)}</h1>
-  <p class="hint">${htmlEscape.convert(R.current.localUploadDebugHint)}</p>
-
-  <label for="single">${htmlEscape.convert(R.current.singleFile)}</label>
-  <input id="single" type="file">
-
-  <label for="multiple">${htmlEscape.convert(R.current.multipleFiles)}</label>
-  <input id="multiple" type="file" multiple>
-
-  <label for="image">${htmlEscape.convert(R.current.imageFile)}</label>
-  <input id="image" type="file" accept="image/*">
-
-  <h2>${htmlEscape.convert(R.current.selectedFiles)}</h2>
-  <pre id="result">${htmlEscape.convert(R.current.noFileSelected)}</pre>
-
-  <script>
-    const result = document.getElementById('result');
-    const noFileSelected = $noFileSelected;
-    for (const input of document.querySelectorAll('input[type=file]')) {
-      input.addEventListener('change', () => {
-        const names = Array.from(input.files || []).map((file) => file.name + ' (' + file.size + ' bytes)');
-        result.textContent = input.id + ':\\n' + (names.length ? names.join('\\n') : noFileSelected);
-      });
-    }
-  </script>
-</body>
-</html>''';
   }
 
   @override
