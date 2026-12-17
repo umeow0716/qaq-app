@@ -1757,7 +1757,7 @@ packages:
     description:
       path: webview_all_windows
       ref: HEAD
-      resolved-ref: "7b987abc3837978d896373530bb9f23d85697d3f"
+      resolved-ref: a5cd32d0c449538e89bf281b287e9b50655f3da4
       url: "https://github.com/umeow0716/webview_all.git"
     source: git
     version: "1.5.5"
