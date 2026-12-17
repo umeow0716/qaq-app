@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build without publishing
+        type: choice
+        default: all
+        options: [all, windows, linux, macos, ios, android]
 
 permissions:
   contents: read
@@ -18,6 +24,7 @@ jobs:
     name: Validate release tag
     runs-on: ubuntu-latest
     outputs:
+      platform: ${{ steps.version.outputs.platform }}
       app-version: ${{ steps.version.outputs.app-version }}
       release-tag: ${{ steps.version.outputs.release-tag }}
       publish-release: ${{ steps.version.outputs.publish-release }}
@@ -28,6 +35,8 @@ jobs:
 
       - name: Validate tag against pubspec
         id: version
+        env:
+          REQUESTED_PLATFORM: ${{ inputs.platform }}
         shell: bash
         run: |
           set -euo pipefail
@@ -38,7 +47,9 @@ jobs:
             exit 1
           fi
 
+          platform=all
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            platform="${REQUESTED_PLATFORM:-all}"
             app_version="$pubspec_version"
             release_tag="v${app_version}-dry-run.${GITHUB_RUN_NUMBER}"
             publish_release=false
@@ -46,11 +57,15 @@ jobs:
           else
             tag="${GITHUB_REF_NAME}"
 
-            if [[ "$tag" =~ ^v(.+)-dry-run\.[0-9]+$ ]]; then
+            if [[ "$tag" =~ ^v(.+)-dry-run(\.(windows|linux|macos|ios|android))?\.[0-9]+$ ]]; then
               app_version="${BASH_REMATCH[1]}"
+              platform="${BASH_REMATCH[3]:-all}"
               release_tag="$tag"
               publish_release=false
               echo "Dry-run tag detected: artifacts will be built, but no GitHub Release will be created."
+            elif [[ "$tag" == *-dry-run* ]]; then
+              echo "Invalid dry-run tag: $tag" >&2
+              exit 1
             elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
               app_version="${tag#v}"
               release_tag="$tag"
@@ -66,12 +81,14 @@ jobs:
             fi
           fi
 
+          echo "platform=$platform" >> "$GITHUB_OUTPUT"
           echo "app-version=$app_version" >> "$GITHUB_OUTPUT"
           echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
           echo "publish-release=$publish_release" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android release artifacts
+    if: needs.prepare.outputs.platform == 'all' || needs.prepare.outputs.platform == 'android'
     needs: prepare
     runs-on: ubuntu-latest
 
@@ -209,6 +226,7 @@ jobs:
 
   windows:
     name: Windows x64 release artifact
+    if: needs.prepare.outputs.platform == 'all' || needs.prepare.outputs.platform == 'windows'
     needs: prepare
     runs-on: windows-latest
 
@@ -269,6 +287,7 @@ jobs:
 
   linux:
     name: Linux x64 release artifacts
+    if: needs.prepare.outputs.platform == 'all' || needs.prepare.outputs.platform == 'linux'
     needs: prepare
     runs-on: ubuntu-22.04
 
@@ -323,6 +342,7 @@ jobs:
 
   ios:
     name: iOS App Store IPA
+    if: needs.prepare.outputs.platform == 'all' || needs.prepare.outputs.platform == 'ios'
     needs: prepare
     runs-on: macos-26
 
@@ -363,6 +383,7 @@ jobs:
 
   macos:
     name: macOS Universal release artifact
+    if: needs.prepare.outputs.platform == 'all' || needs.prepare.outputs.platform == 'macos'
     needs: prepare
     runs-on: macos-26
 
